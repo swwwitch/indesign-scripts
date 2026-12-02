@@ -80,6 +80,7 @@ The Scale, Width, Height and PPI fields are linked: changing one updates the oth
 | Article | https://note.com/dtp_tranist/n/n91c6a628b7ed |
 
 ### Update History
+- v1.4.7 (2026-12-02) The version, the README and other links, and the name used for saved settings now keep working even when the SCRIPTMETA block at the top is removed for redistribution (shared part updated)
 - v1.4.6 (2026-11-20) Clicking the script name and version at the bottom left opens About This Script (copy the script name, open the README and other links, show in Finder; shared part updated)
 - v1.4.5 (2026-11-05) Moved the version from the title bar to the bottom left of the dialog, small and dimmed (shared part added)
 - v1.4.4 (2026-10-19) Added space below the button row, and raised the width up to which a Cancel/OK-only row is centered to 240px (shared part update)

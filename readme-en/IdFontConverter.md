@@ -43,6 +43,7 @@ Switches font variants (character set, P, UD, N, NT, weight) in bulk across a se
 | Article | https://note.com/dtp_tranist/n/n261c771b4b41 |
 
 ### Update History
+- v1.1.9 (2026-12-02) The version, the README and other links, and the name used for saved settings now keep working even when the SCRIPTMETA block at the top is removed for redistribution (shared part updated)
 - v1.1.8 (2026-11-20) Clicking the script name and version at the bottom left opens About This Script (copy the script name, open the README and other links, show in Finder; shared part updated)
 - v1.1.7 (2026-11-05) Moved the version from the title bar to the bottom left of the dialog, small and dimmed (shared part added)
 - v1.1.6 (2026-10-24) Text in table cells and footnotes is now converted. Selection mode changes only the selected characters. Active spread mode no longer changes threaded frames on other spreads. Document mode leaves text in out-of-scope (locked or hidden) frames alone. When only uninstalled fonts are found, reports no change and lists them

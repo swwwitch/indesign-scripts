@@ -44,6 +44,7 @@ Builds a type scale from a base size and ratio, then applies it to the body, hea
 | Article | https://note.com/dtp_tranist/n/n4f9b0666db66 |
 
 ### Update History
+- v1.7.7 (2026-12-02) The version, the README and other links, and the name used for saved settings now keep working even when the SCRIPTMETA block at the top is removed for redistribution (shared part updated)
 - v1.7.6 (2026-11-20) Clicking the script name and version at the bottom left opens About This Script (copy the script name, open the README and other links, show in Finder; shared part updated)
 - v1.7.5 (2026-11-08) Improved how font styles are ranked by weight (same as TypefaceSampler v1.4.13 for Illustrator): run-together styles such as BoldItalic and LtIt, abbreviations and terms such as Hv, Dm, SemiLight and UltraBold, Chinese and Korean style names and full-width "Ｗ３" are recognized, and width words such as Ultra Condensed are no longer read as weights. YoOne, FOT-芯・鉛筆, MLチョコレート and Othoro Pro follow their own family order
 - v1.7.4 (2026-11-05) Moved the version from the title bar to the bottom left of the dialog, small and dimmed (shared part added)

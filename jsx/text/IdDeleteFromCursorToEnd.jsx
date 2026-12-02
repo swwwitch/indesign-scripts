@@ -8,11 +8,11 @@ Name=カーソル位置から段落末尾までを削除
 Name[en]=Delete from the cursor to the end of the paragraph
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.2.3
+Version=1.2.4
 Release-Date=2026-06-27
 Tags=text,テキスト
 X-com.swwwitch-Script-Name=IdDeleteFromCursorToEnd
-X-com.swwwitch-Updated=2026-10-04
+X-com.swwwitch-Updated=2026-12-02
 X-com.swwwitch-README-JA=https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdDeleteFromCursorToEnd.md
 X-com.swwwitch-README-EN=https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdDeleteFromCursorToEnd.md
 X-com.swwwitch-Article-URL=https://note.com/dtp_tranist/n/nf0b1e27e1f81
@@ -30,8 +30,10 @@ SCRIPTMETA-END
 // 基本情報 / Basic info
 // =========================================
 // スクリプト情報（再利用パーツ） / Script info (reusable)
-/* 基本情報は先頭の SCRIPTMETA が元。実行時に読んで SCRIPT_* に入れる（値は SCRIPTMETA を書き換え、helpers/sync-scriptmeta.py で同期）
-   The basic info lives in the SCRIPTMETA block at the top; it is read into SCRIPT_* at run time */
+/* 基本情報は先頭の SCRIPTMETA が元。実行時に読んで SCRIPT_* に入れる（値は SCRIPTMETA を書き換え、helpers/sync-scriptmeta.py で同期）。
+   再配布で SCRIPTMETA が削られても動くように、コードで読む項目の写しを SCRIPT_META_COPY に持つ
+   The basic info lives in the SCRIPTMETA block at the top; it is read into SCRIPT_* at run time.
+   SCRIPT_META_COPY keeps a copy of the fields the code reads, so the script still works when SCRIPTMETA is removed */
 
 /**
  * このスクリプトの先頭にある SCRIPTMETA の項目（Description の手前まで）を読む
@@ -65,16 +67,32 @@ function readScriptMeta() {
 
 var SCRIPT_META = readScriptMeta();
 
+/* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
+   A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
+var SCRIPT_META_COPY = {
+    "Version": "1.2.4",
+    "Author": "Masahiro Takano (@swwwitch)",
+    "Release-Date": "2026-06-27",
+    "Name": "カーソル位置から段落末尾までを削除",
+    "X-com.swwwitch-Script-Name": "IdDeleteFromCursorToEnd",
+    "X-com.swwwitch-Updated": "2026-12-02",
+    "X-com.swwwitch-README-JA": "https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdDeleteFromCursorToEnd.md",
+    "X-com.swwwitch-README-EN": "https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdDeleteFromCursorToEnd.md",
+    "X-com.swwwitch-Article-URL": "https://note.com/dtp_tranist/n/nf0b1e27e1f81",
+    "X-com.swwwitch-Source-URL": "https://github.com/swwwitch/indesign-scripts/blob/main/jsx/text/IdDeleteFromCursorToEnd.jsx"
+};
+
 /**
- * SCRIPTMETA の項目の値を返す
+ * SCRIPTMETA の項目の値を返す。SCRIPTMETA に無ければ（削られた・読めないとき）写しの値
  * @param {string} fieldKey - 項目名（"Version"、"X-com.swwwitch-Updated" など）
- * @returns {string} 値。項目が無ければ空文字
+ * @returns {string} 値。どちらにも無ければ空文字
  */
 function getScriptMetaValue(fieldKey) {
-    return SCRIPT_META.hasOwnProperty(fieldKey) ? SCRIPT_META[fieldKey] : "";
+    if (SCRIPT_META.hasOwnProperty(fieldKey)) return SCRIPT_META[fieldKey];
+    return SCRIPT_META_COPY.hasOwnProperty(fieldKey) ? SCRIPT_META_COPY[fieldKey] : "";
 }
 
-/* SCRIPTMETA が読めないとき（ファイルを経由しない実行）は、スクリプト名だけファイル名から補う / fall back to the file name */
+/* SCRIPTMETA にも写しにも無いときは、スクリプト名だけファイル名から補う / fall back to the file name */
 var SCRIPT_NAME           = getScriptMetaValue("X-com.swwwitch-Script-Name") || decodeURI(new File($.fileName).name).replace(/\.[^.]+$/, ""); /* スクリプト名 / script name */
 var SCRIPT_VERSION        = getScriptMetaValue("Version") ? "v" + getScriptMetaValue("Version") : ""; /* バージョン / version */
 var SCRIPT_AUTHOR         = getScriptMetaValue("Author");                       /* 作者 / author */

@@ -67,6 +67,7 @@ While it runs, a progress bar shows the file being processed. Illustrator and Ph
 
 ### Update History
 
+- v1.2.1 (2026-12-02): The version, the README and other links, and the name used for saved settings now keep working even when the SCRIPTMETA block at the top is removed for redistribution (shared part updated)
 - v1.2.0 (2026-11-21): Linked TIFF and JPEG files are also converted to grayscale in Photoshop and relinked
 - v1.1.0 (2026-11-21): Added turning linked AI, EPS and PSD files monochrome in Illustrator and Photoshop and relinking them (merged IdGrayscaleLinkedFiles)
 - v1.0.0 (2026-11-21): Initial release

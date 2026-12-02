@@ -56,7 +56,7 @@ SCRIPTMETA-END
   - `Meta-Default-language`, `Target-App`, `Tags` (from the top folder under `jsx/`, `FOLDER_TAGS` in the tool; a new folder
     needs an entry there), `X-com.swwwitch-Source-URL` (from the file's path), percent-encoding of non-ASCII in URLs,
     and the field order
-  - the Script info part below, rewritten to match `jsx/_templates/ScriptMeta.jsx`
+  - the Script info part below, rewritten to match `jsx/_templates/ScriptMeta.jsx`, with the script's own values in `SCRIPT_META_COPY`
 - `jsx/_templates/` is excluded
 
 ## Basic info (Script info part)
@@ -80,6 +80,11 @@ It reads the SCRIPTMETA of `$.fileName` when the script loads and sets `SCRIPT_N
 `SCRIPT_ARTICLE_URL` and `SCRIPT_SOURCE_URL` (empty string when a field is missing). Use those variables as before; do not
 assign them by hand and do not edit the part (the sync tool rewrites it). In code, write the SCRIPTMETA marker strings split
 (`"SCRIPTMETA" + "-BEGIN"`) so apps that scan for SCRIPTMETA do not pick them up.
+
+The part also holds `SCRIPT_META_COPY`, a copy of the SCRIPTMETA fields the code reads (`COPY_KEYS` in the sync tool), written by
+the sync tool. `getScriptMetaValue()` returns the SCRIPTMETA value first and falls back to the copy, so a script still shows its
+version and links and keeps its settings key when SCRIPTMETA is removed for redistribution. When code starts reading a new field with
+`getScriptMetaValue("…")`, add it to `COPY_KEYS`; the sync tool reports literal keys that are missing from it.
 
 ## Version
 
