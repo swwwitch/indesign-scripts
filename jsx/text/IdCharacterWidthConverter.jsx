@@ -9,11 +9,11 @@ Name=文字の種類ごとに全角・半角を変換
 Name[en]=Convert full-width and half-width characters by type
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.6.3
+Version=1.7.0
 Release-Date=2026-10-30
 Tags=text,テキスト
 X-com.swwwitch-Script-Name=IdCharacterWidthConverter
-X-com.swwwitch-Updated=2026-12-02
+X-com.swwwitch-Updated=2026-12-08
 X-com.swwwitch-README-JA=https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdCharacterWidthConverter.md
 X-com.swwwitch-README-EN=https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdCharacterWidthConverter.md
 X-com.swwwitch-Article-URL=https://note.com/dtp_tranist/n/nf9d7245b0653
@@ -73,12 +73,12 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.6.3",
+    "Version": "1.7.0",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-10-30",
     "Name": "文字の種類ごとに全角・半角を変換",
     "X-com.swwwitch-Script-Name": "IdCharacterWidthConverter",
-    "X-com.swwwitch-Updated": "2026-12-02",
+    "X-com.swwwitch-Updated": "2026-12-08",
     "X-com.swwwitch-README-JA": "https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdCharacterWidthConverter.md",
     "X-com.swwwitch-README-EN": "https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdCharacterWidthConverter.md",
     "X-com.swwwitch-Article-URL": "https://note.com/dtp_tranist/n/nf9d7245b0653",
@@ -850,7 +850,9 @@ var LABELS = {
     radio: {
         targetSelection: { ja: "選択範囲", en: "Selection" },
         targetStory: { ja: "ストーリー", en: "Story" },
-        targetDocument: { ja: "ドキュメント", en: "Document" }
+        targetDocument: { ja: "ドキュメント", en: "Document" },
+        targetDocumentHorizontal: { ja: "ドキュメント（横組み）", en: "Document (Horizontal)" },
+        targetDocumentVertical: { ja: "ドキュメント（縦組み）", en: "Document (Vertical)" }
     },
     column: {
         keep: { ja: "そのまま", en: "Keep" },
@@ -976,6 +978,10 @@ var LABELS = {
         targetSelection: { ja: "選択した文字、または選択したテキストフレームのストーリーを変換します。", en: "Converts the selected text, or the stories of the selected text frames." },
         targetStory: { ja: "選択した文字やフレームを含むストーリー全体を変換します。", en: "Converts the whole stories that contain the selection." },
         targetDocument: { ja: "ドキュメント内のすべてのテキストを変換します。", en: "Converts all text in the document." },
+        targetDocumentHorizontal: { ja: "ドキュメント内の横組みのテキストフレームの文字だけを変換します。組み方向はテキストフレームごとに見ます。",
+            en: "Converts only the text in horizontal text frames of the document. The orientation is checked frame by frame." },
+        targetDocumentVertical: { ja: "ドキュメント内の縦組みのテキストフレームの文字だけを変換します。組み方向はテキストフレームごとに見ます。",
+            en: "Converts only the text in vertical text frames of the document. The orientation is checked frame by frame." },
         keep: { ja: "変換しません。", en: "Leaves the characters as they are." },
         half: { ja: "全角の文字を半角にします。", en: "Converts full-width characters to half-width." },
         full: { ja: "半角の文字を全角にします。", en: "Converts half-width characters to full-width." },
@@ -2498,16 +2504,59 @@ function getHighlightSwatch() {
 }
 
 /**
+ * 見つかった文字を飛ばす条件をまとめる
+ * @param {Object|null} styleLookup - 除外するスタイル名の表
+ * @param {StoryHorizontalOrVertical|null} orientation - この組み方向のテキストだけを変換する（null なら組み方向を問わない）
+ * @returns {{styles: Object|null, orientation: (StoryHorizontalOrVertical|null), orientationByStoryId: Object}} 条件（組み方向はストーリーごとに覚える）
+ */
+function makeMatchFilter(styleLookup, orientation) {
+    return { styles: styleLookup || null, orientation: orientation || null, orientationByStoryId: {} };
+}
+
+/**
+ * 見つかった文字のテキストフレームの組み方向を返す。
+ * InDesign の組み方向はストーリー（連結したフレーム）で1つなので、ストーリーの ID ごとに覚えて読み直さない
+ * @param {Text} foundText - 見つかった文字
+ * @param {Object} orientationByStoryId - ストーリーの ID → 組み方向
+ * @returns {StoryHorizontalOrVertical|null} 組み方向。取れなければ null
+ */
+function storyOrientationOf(foundText, orientationByStoryId) {
+    try {
+        var story = foundText.parentStory;
+        /* 範囲によっては配列で返る / Comes back as an array for some ranges */
+        if (story instanceof Array) story = story[0];
+        if (!orientationByStoryId.hasOwnProperty(story.id)) {
+            orientationByStoryId[story.id] = story.storyPreferences.storyOrientation;
+        }
+        return orientationByStoryId[story.id];
+    } catch (e) {
+        return null;
+    }
+}
+
+/**
+ * 見つかった文字を変換せずに飛ばすか（除外するスタイル、対象外の組み方向）
+ * @param {Text} foundText - 見つかった文字
+ * @param {{styles: Object|null, orientation: (StoryHorizontalOrVertical|null), orientationByStoryId: Object}} matchFilter - 条件
+ * @returns {boolean} 飛ばすなら true
+ */
+function shouldSkipMatch(foundText, matchFilter) {
+    if (matchFilter.orientation && storyOrientationOf(foundText, matchFilter.orientationByStoryId) != matchFilter.orientation) return true;
+    if (matchFilter.styles && isInExcludedStyle(foundText, matchFilter.styles)) return true;
+    return false;
+}
+
+/**
  * GREP で拾った文字を、置き換えを決める関数に従って置き換える（後ろから順に。glyphForm を返したときは文字を変えずに字形を適用する）
  * @param {Array} targets - 対象（Document・Story・Text など）
  * @param {string} grepPattern - GREP の検索文字列
  * @param {Function} decideReplacement - (foundText, sourceText) → {key, text}|{key, glyphForm}|null
- * @param {Object|null} styleLookup - 除外するスタイル名の表
+ * @param {{styles: Object|null, orientation: (StoryHorizontalOrVertical|null), orientationByStoryId: Object}} matchFilter - 見つかった文字を飛ばす条件（makeMatchFilter() の戻り値）
  * @param {{converted: number, failed: number, countsByKey: Object}} result - 数を足していく結果
  * @param {Color|null} highlightColor - 変換した文字に付ける色（付けないなら null）
  * @returns {void}
  */
-function runReplacePass(targets, grepPattern, decideReplacement, styleLookup, result, highlightColor) {
+function runReplacePass(targets, grepPattern, decideReplacement, matchFilter, result, highlightColor) {
     app.findGrepPreferences.findWhat = grepPattern;
     for (var i = 0; i < targets.length; i++) {
         var foundTexts = targets[i].findGrep();
@@ -2516,7 +2565,7 @@ function runReplacePass(targets, grepPattern, decideReplacement, styleLookup, re
             var foundText = foundTexts[j];
             var sourceText = foundText.contents;
             if (typeof sourceText !== "string") continue;
-            if (styleLookup && isInExcludedStyle(foundText, styleLookup)) continue;
+            if (shouldSkipMatch(foundText, matchFilter)) continue;
             var replacement = decideReplacement(foundText, sourceText);
             if (!replacement) continue;
             try {
@@ -2535,67 +2584,68 @@ function runReplacePass(targets, grepPattern, decideReplacement, styleLookup, re
  * 対象の文字を設定に従って変換する。
  * 三点リーダー → 全角ダッシュ → 和欧間のスペース → 単位の組文字 → 変換表 → 句読点の種類 → 数字の桁数 → 3文字以内の大文字の英単語 → 2・3桁の数字の等幅字形 → 数字の中の「,」「.」 → 欧文の,.:のあとのスペース → 括弧のまわりのスペースの順に処理する。contents の差し替えなので、文字の書式はそのまま残る
  * @param {Array} targets - 対象（Document・Story・Text など）
- * @param {Object} conversion - buildConversionMap() の戻り値に excludedStyles（除外するスタイル名の表）と highlightColor（変換した文字に付ける色、付けないなら null）を足したもの
+ * @param {Object} conversion - buildConversionMap() の戻り値に excludedStyles（除外するスタイル名の表）・highlightColor（変換した文字に付ける色、付けないなら null）・
+ *     storyOrientation（この組み方向のテキストだけを変換する。問わないなら null）を足したもの
  * @returns {{converted: number, failed: number, countsByKey: Object}} 変換できた数・できなかった数・キーごとの数
  */
 function convertTargets(targets, conversion) {
     return runWithGrepOptions(function () {
         var result = { converted: 0, failed: 0, countsByKey: {} };
-        var styleLookup = conversion.excludedStyles;
+        var matchFilter = makeMatchFilter(conversion.excludedStyles, conversion.storyOrientation);
         var highlightColor = conversion.highlightColor || null;
         /* 行の変換より先に置き換える（中黒・ピリオド・句点が1つずつ変換されて数が重ならないように）/ Before the rows, so the dots are not converted one by one first */
         if (conversion.nakaguroToEllipsis) {
-            runReplacePass(targets, NAKAGURO_ELLIPSIS_PATTERN, function () { return { key: "nakaguroToEllipsis", text: "\u2026" }; }, styleLookup, result, highlightColor);
+            runReplacePass(targets, NAKAGURO_ELLIPSIS_PATTERN, function () { return { key: "nakaguroToEllipsis", text: "\u2026" }; }, matchFilter, result, highlightColor);
         }
         if (conversion.periodsToEllipsis) {
-            runReplacePass(targets, PERIOD_ELLIPSIS_PATTERN, function () { return { key: "periodsToEllipsis", text: "\u2026" }; }, styleLookup, result, highlightColor);
+            runReplacePass(targets, PERIOD_ELLIPSIS_PATTERN, function () { return { key: "periodsToEllipsis", text: "\u2026" }; }, matchFilter, result, highlightColor);
         }
         if (conversion.kutenToEllipsis) {
-            runReplacePass(targets, KUTEN_ELLIPSIS_PATTERN, function () { return { key: "kutenToEllipsis", text: "\u2026" }; }, styleLookup, result, highlightColor);
+            runReplacePass(targets, KUTEN_ELLIPSIS_PATTERN, function () { return { key: "kutenToEllipsis", text: "\u2026" }; }, matchFilter, result, highlightColor);
         }
-        if (conversion.dashForm > 0) runReplacePass(targets, DASH_RUN_PATTERN, makeDashReplacer(DASH_FORMS[conversion.dashForm]), styleLookup, result, highlightColor);
+        if (conversion.dashForm > 0) runReplacePass(targets, DASH_RUN_PATTERN, makeDashReplacer(DASH_FORMS[conversion.dashForm]), matchFilter, result, highlightColor);
         /* 英数字を全角にする前に、元の文字で和欧間を判定する / Judged on the original characters, before letters and digits turn full-width */
         if (conversion.japaneseLatinSpace) {
-            runReplacePass(targets, JAPANESE_LATIN_SPACE_PATTERN, function () { return { key: "japaneseLatinSpace", text: "" }; }, styleLookup, result, highlightColor);
+            runReplacePass(targets, JAPANESE_LATIN_SPACE_PATTERN, function () { return { key: "japaneseLatinSpace", text: "" }; }, matchFilter, result, highlightColor);
         }
         /* 英字の行・数字の桁数より先に（kg が全角になったり、英字に続く数字として扱われたりしないように）/
            Before the letter row and digit lengths, so kg is not made full-width and digits are not treated as next to letters */
-        if (conversion.unitsKumimoji) runReplacePass(targets, UNIT_AFTER_DIGIT_PATTERN, replaceUnitWithKumimoji, styleLookup, result, highlightColor);
+        if (conversion.unitsKumimoji) runReplacePass(targets, UNIT_AFTER_DIGIT_PATTERN, replaceUnitWithKumimoji, matchFilter, result, highlightColor);
         if (conversion.size > 0) {
-            runReplacePass(targets, buildGrepPattern(conversion.map, conversion.runUnits), makeTableReplacer(conversion), styleLookup, result, highlightColor);
+            runReplacePass(targets, buildGrepPattern(conversion.map, conversion.runUnits), makeTableReplacer(conversion), matchFilter, result, highlightColor);
         }
         if (conversion.punctuationStyle > 0) {
             var styleMap = PUNCTUATION_STYLE_MAPS[conversion.punctuationStyle];
             runReplacePass(targets, buildGrepPattern(styleMap), function (foundText, sourceText) {
                 return styleMap.hasOwnProperty(sourceText) ? { key: "punctuationStyle", text: styleMap[sourceText] } : null;
-            }, styleLookup, result, highlightColor);
+            }, matchFilter, result, highlightColor);
         }
         if (conversion.digitsByLength || conversion.longDigitsFullwidth) {
-            runReplacePass(targets, DIGIT_RUN_PATTERN, makeDigitRunReplacer(conversion), styleLookup, result, highlightColor);
+            runReplacePass(targets, DIGIT_RUN_PATTERN, makeDigitRunReplacer(conversion), matchFilter, result, highlightColor);
         }
-        if (conversion.shortCapsFullwidth) runReplacePass(targets, SHORT_CAPS_PATTERN, replaceShortCaps, styleLookup, result, highlightColor);
+        if (conversion.shortCapsFullwidth) runReplacePass(targets, SHORT_CAPS_PATTERN, replaceShortCaps, matchFilter, result, highlightColor);
         /* 数字の幅を決めたあと（半角のまま残った数字だけが対象）、区切りを「、」「・」にする前（1,000 の 000 を拾わないように）/
            After the digit widths (only digits left half-width), before separators become 、 and ・ (so 000 in 1,000 is not picked up) */
         if (conversion.twoDigitGlyphForm || conversion.threeDigitGlyphForm) {
-            runReplacePass(targets, DIGIT_RUN_PATTERN, makeDigitGlyphFormDecider(conversion), styleLookup, result, highlightColor);
+            runReplacePass(targets, DIGIT_RUN_PATTERN, makeDigitGlyphFormDecider(conversion), matchFilter, result, highlightColor);
         }
         /* 数字の桁数を決めたあとに区切りを置き換える（「、」「・」で数字のつながりが切れないように）/ After the digit lengths, so 、 and ・ do not split the runs */
         if (conversion.numberCommaToTouten) {
-            runReplacePass(targets, NUMBER_COMMA_PATTERN, function () { return { key: "numberCommaToTouten", text: "\u3001" }; }, styleLookup, result, highlightColor);
+            runReplacePass(targets, NUMBER_COMMA_PATTERN, function () { return { key: "numberCommaToTouten", text: "\u3001" }; }, matchFilter, result, highlightColor);
         }
         if (conversion.decimalToNakaguro) {
-            runReplacePass(targets, DECIMAL_POINT_PATTERN, function () { return { key: "decimalToNakaguro", text: "\u30FB" }; }, styleLookup, result, highlightColor);
+            runReplacePass(targets, DECIMAL_POINT_PATTERN, function () { return { key: "decimalToNakaguro", text: "\u30FB" }; }, matchFilter, result, highlightColor);
         }
         /* 行の変換のあと（半角のまま残った「,」「.」「:」だけが対象）/ After the rows, so only "," "." ":" left half-width are touched */
         if (conversion.westernPunctuationSpace) {
             runReplacePass(targets, WESTERN_PUNCTUATION_SPACE_PATTERN, function (foundText, sourceText) { return { key: "westernPunctuationSpace", text: sourceText + " " }; },
-                styleLookup, result, highlightColor);
+                matchFilter, result, highlightColor);
         }
         if (conversion.bracketInnerSpace) {
-            runReplacePass(targets, buildBracketSpacePattern(true), function () { return { key: "bracketInnerSpace", text: "" }; }, styleLookup, result, highlightColor);
+            runReplacePass(targets, buildBracketSpacePattern(true), function () { return { key: "bracketInnerSpace", text: "" }; }, matchFilter, result, highlightColor);
         }
         if (conversion.bracketOuterSpace) {
-            runReplacePass(targets, buildBracketSpacePattern(false), function () { return { key: "bracketOuterSpace", text: "" }; }, styleLookup, result, highlightColor);
+            runReplacePass(targets, buildBracketSpacePattern(false), function () { return { key: "bracketOuterSpace", text: "" }; }, matchFilter, result, highlightColor);
         }
         return result;
     });
@@ -3915,11 +3965,15 @@ function showConvertDialog(settings, scopeAvailability) {
     var scopeRadios = {
         selection: targetPanel.add("radiobutton", undefined, getLabel(LABELS.radio.targetSelection)),
         story: targetPanel.add("radiobutton", undefined, getLabel(LABELS.radio.targetStory)),
-        document: targetPanel.add("radiobutton", undefined, getLabel(LABELS.radio.targetDocument))
+        document: targetPanel.add("radiobutton", undefined, getLabel(LABELS.radio.targetDocument)),
+        documentHorizontal: targetPanel.add("radiobutton", undefined, getLabel(LABELS.radio.targetDocumentHorizontal)),
+        documentVertical: targetPanel.add("radiobutton", undefined, getLabel(LABELS.radio.targetDocumentVertical))
     };
     scopeRadios.selection.helpTip = getLabel(LABELS.tooltip.targetSelection);
     scopeRadios.story.helpTip = getLabel(LABELS.tooltip.targetStory);
     scopeRadios.document.helpTip = getLabel(LABELS.tooltip.targetDocument);
+    scopeRadios.documentHorizontal.helpTip = getLabel(LABELS.tooltip.targetDocumentHorizontal);
+    scopeRadios.documentVertical.helpTip = getLabel(LABELS.tooltip.targetDocumentVertical);
     scopeRadios.selection.enabled = scopeAvailability.selection;
     scopeRadios.story.enabled = scopeAvailability.story;
 
@@ -4173,6 +4227,12 @@ function showConvertDialog(settings, scopeAvailability) {
 // メイン処理 / Main
 // =========================================
 
+/* 対象 → 変換する組み方向（ここに無い対象は組み方向を問わない）/ Scope → orientation to convert (other scopes take any orientation) */
+var SCOPE_ORIENTATIONS = {
+    documentHorizontal: StoryHorizontalOrVertical.HORIZONTAL,
+    documentVertical: StoryHorizontalOrVertical.VERTICAL
+};
+
 /**
  * ダイアログで設定を選び、対象の文字の全角・半角を変換する
  * @returns {void}
@@ -4195,6 +4255,9 @@ function main() {
         return;
     }
     conversion.excludedStyles = buildExcludedStyleLookup(settings.excludedStyles);
+    /* ［ドキュメント（横組み）］［ドキュメント（縦組み）］は、テキストフレームの組み方向が合う文字だけを変換する /
+       Document (Horizontal / Vertical) converts only text whose frame has that orientation */
+    conversion.storyOrientation = SCOPE_ORIENTATIONS.hasOwnProperty(settings.scope) ? SCOPE_ORIENTATIONS[settings.scope] : null;
 
     var targets = [activeDocument];
     if (settings.scope === "selection") targets = selectionTargets;

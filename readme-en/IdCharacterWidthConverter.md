@@ -25,7 +25,7 @@ Converts katakana, letters, digits, spaces, punctuation, brackets and symbols be
   - Punctuation: punctuation style (unify to ，． or 、。); convert to ... (・・・, ... and 。。。 become an ellipsis …); dashes (unify to — em dash, ― horizontal bar or ─ box drawing)
   - Brackets: remove spaces inside brackets; remove spaces outside brackets; form of full-width quotes (＂＇, “ ” ‘ ’ or 〝 〟)
   - Symbols: form of the full-width hyphen (－, ‐, −) tilde (～, 〜) and asterisk (＊, ※)
-- Scope: Selection, Story or Document. Text in table cells and footnotes is converted too
+- Scope: Selection, Story, Document, Document (Horizontal) or Document (Vertical). Text in table cells and footnotes is converted too
 - "Excluded Styles..." skips text in the chosen paragraph and character styles
 - Vertical Text (Vertical tab): numbers of 3+ digits to full-width (2026 → ２０２６); half-width forms for 2-digit numbers and third-width forms for 3-digit numbers (fixed-width forms for tate-chu-yoko); "," in numbers to "、" (1,000 → 1、000); "." in numbers to "・" (12.5 → 12・5); all-capital words of up to 3 letters to full-width (PDF → ＰＤＦ); units after digits to squares (5kg → 5㌕, 10m2 → 10㎡)
 - Check Coloring fills converted characters with red (removed spaces are not marked)
@@ -51,6 +51,7 @@ Converts katakana, letters, digits, spaces, punctuation, brackets and symbols be
 - Selecting a text frame converts the whole story that contains it.
 - The available scopes depend on the selection; with nothing selected only "Document" is available.
 - "Document" also converts text on parent pages. Locked stories and text on locked or hidden layers are skipped.
+- "Document (Horizontal)" and "Document (Vertical)" check the orientation of each text frame and convert only the text in frames that match (threaded frames share one orientation). Otherwise they work like "Document".
 - The katakana row also covers the prolonged sound mark (ー/ｰ) and standalone voicing marks. The middle dot (・/･) has its own row in Symbols. Converting katakana to half-width also changes "ー" after hiragana or kanji.
 - Katakana with no half-width form (ヰ, ヱ, ヮ, ヵ, ヶ) are left as they are.
 - With "one digit full-width, two or more half-width", numbers such as 3.5 or 1,000 count as one number, and digits next to letters (A4) become half-width. The digits row is ignored while this is on.
@@ -77,14 +78,15 @@ Converts katakana, letters, digits, spaces, punctuation, brackets and symbols be
 | Item | Value |
 | --- | --- |
 | File | `jsx/text/IdCharacterWidthConverter.jsx` |
-| Version | v1.6.2 |
+| Version | v1.7.0 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-10-30 |
-| Last updated | 2026-11-20 |
+| Last updated | 2026-12-08 |
 | Article | https://note.com/dtp_tranist/n/nf9d7245b0653 |
 
 ### Update History
 
+- v1.7.0 (2026-12-08) Added "Document (Horizontal)" and "Document (Vertical)" to Scope (checks the orientation of each text frame and converts only the text in matching frames)
 - v1.6.3 (2026-12-02) The version, the README and other links, and the name used for saved settings now keep working even when the SCRIPTMETA block at the top is removed for redistribution (shared part updated)
 - v1.6.2 (2026-11-20) Clicking the script name and version at the bottom left opens About This Script (copy the script name, open the README and other links, show in Finder; shared part updated)
 - v1.6.1 (2026-11-05) Moved the version from the title bar to the bottom left of the dialog, small and dimmed (shared part added)
