@@ -560,9 +560,9 @@ https://github.com/swwwitch/indesign-scripts/blob/main/jsx/misc/IdCleanupPastebo
 
 詳細：[README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdCleanupPasteboard.md)
 
-### 配置した PDF をオブジェクトに変換
+### 配置した PDF・AI ファイルをオブジェクトに変換
 
-リンク配置した PDF の1ページを Illustrator で読み込み、InDesign のパス・画像・編集できるテキストに置き換えます。PowerPoint などから書き出した PDF の文字化け（macOS）や、1文字ずつに分かれたテキストにも対応します。
+リンク配置した PDF の1ページ（AI ファイルは1つのアートボード）を Illustrator で読み込み、InDesign のパス・画像・編集できるテキストに置き換えます。PowerPoint などから書き出した PDF の文字化け（macOS）や、1文字ずつに分かれたテキストにも対応します。
 
 https://github.com/swwwitch/indesign-scripts/blob/main/jsx/misc/IdConvertPlacedPdfToObjects.jsx
 

@@ -4,11 +4,11 @@
 SCRIPTMETA-BEGIN
 Script-ID=com.swwwitch.indesign.IdConvertPlacedPdfToObjects
 Meta-Default-language=ja
-Name=配置した PDF をオブジェクトに変換
-Name[en]=Convert a Placed PDF to Objects
+Name=配置した PDF・AI ファイルをオブジェクトに変換
+Name[en]=Convert a Placed PDF or AI File to Objects
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.0.0
+Version=1.1.0
 Release-Date=2026-12-12
 Tags=misc,その他
 X-com.swwwitch-Script-Name=IdConvertPlacedPdfToObjects
@@ -18,9 +18,9 @@ X-com.swwwitch-README-EN=https://github.com/swwwitch/indesign-scripts/blob/main/
 X-com.swwwitch-Source-URL=https://github.com/swwwitch/indesign-scripts/blob/main/jsx/misc/IdConvertPlacedPdfToObjects.jsx
 Description-BEGIN
 [ja]
-リンク配置した PDF の1ページを、Illustrator で読み込んで、InDesign のパス・画像・編集できるテキストに置き換えます。位置と見た目は配置したときと同じにします。
+リンク配置した PDF の1ページ、または AI ファイルの1つのアートボードを、Illustrator で読み込んで、InDesign のパス・画像・編集できるテキストに置き換えます。位置と見た目は配置したときと同じにします。
 [en]
-Reads one page of a linked PDF in Illustrator and rebuilds it in InDesign as paths, images and editable text, keeping the placed position and appearance.
+Reads one page of a linked PDF, or one artboard of a linked AI file, in Illustrator and rebuilds it in InDesign as paths, images and editable text, keeping the placed position and appearance.
 Description-END
 SCRIPTMETA-END
 */
@@ -28,9 +28,11 @@ SCRIPTMETA-END
 /*
 ### 注意 / Notes
 - Illustrator が必要です（InDesign と同じ世代を優先して使います）。文字化けの読み直しは macOS だけです
-- 不透明度・効果（ドロップシャドウなど）・不透明マスク、配置フレームの回転・シアーは再現しません
+- AI ファイルは［PDF 互換ファイルを作成］をオンにして保存したものだけが対象です。Illustrator のドキュメントとして開き、保存せずに閉じます
+- 不透明度・効果（ドロップシャドウなど）・不透明マスク、AI ファイルの複数の塗り・線とブラシ、配置フレームの回転・シアーは再現しません
 - Illustrator is required. Re-reading garbled text works on macOS only
-- Opacity, effects, opacity masks and the rotation or shear of the placed frame are not reproduced
+- AI files must be saved with Create PDF Compatible File on. They are opened as Illustrator documents and closed without saving
+- Opacity, effects, opacity masks, multiple fills and strokes and brushes in AI files, and the rotation or shear of the placed frame are not reproduced
 */
 
 // =========================================
@@ -77,10 +79,10 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.0.0",
+    "Version": "1.1.0",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-12-12",
-    "Name": "配置した PDF をオブジェクトに変換",
+    "Name": "配置した PDF・AI ファイルをオブジェクトに変換",
     "X-com.swwwitch-Script-Name": "IdConvertPlacedPdfToObjects",
     "X-com.swwwitch-Updated": "2026-12-12",
     "X-com.swwwitch-README-JA": "https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdConvertPlacedPdfToObjects.md",
@@ -122,19 +124,17 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
 
     /* ダイアログボックスの初期値 / Default options of the dialog box */
     var DEFAULT_OPTIONS = {
-        rasterizeGradients: false, /* 線形・円形グラデーションもラスタライズ / also rasterize linear and radial gradients */
-        resolution: 300,           /* ppi */
-        mergeText: true,           /* 分かれたテキストを結合 / merge split text */
-        horizontalGap: 2,          /* 文字サイズの倍数 / multiple of the font size */
-        verticalGap: 1.5,          /* 行送りの倍数 / multiple of the leading */
-        gapHandling: "space",      /* "space"（スペースを入れる）/ "close"（詰める） */
-        groupResult: true,         /* グループ化 / group the result */
-        originalFrame: "hide"      /* "keep" / "hide" / "remove" */
+        textMerge: "paragraphs",   /* "paragraphs"（段落にまとめる）/ "lines"（行にまとめる）/ "none"（まとめない） */
+        insertSpaces: true,        /* つないだところにスペースを入れる / insert spaces where text is joined */
+        rasterizeGradients: false, /* 線形・円形グラデーションも画像にする / also rasterize linear and radial gradients */
+        resolution: 300,           /* ppi（RESOLUTION_CHOICES のどれか / one of RESOLUTION_CHOICES） */
+        originalFrame: "hide",     /* "hide" / "keep" / "remove" */
+        groupResult: true          /* 変換したものをグループ化 / group the converted objects */
     };
 
-    var RESOLUTION_MIN = 36;
-    var RESOLUTION_MAX = 2400;
-    var GAP_MAX = 20;                        /* 結合の間隔の上限（倍数）/ upper limit of the merge gaps */
+    var RESOLUTION_CHOICES = [150, 300, 600]; /* 画像の解像度の選択肢（ppi）/ resolution choices */
+    var HORIZONTAL_GAP = 2;                  /* 同じ行でつなぐ間隔（文字サイズの倍数）/ joining gap on a line (× font size) */
+    var VERTICAL_GAP = 1.5;                  /* 段落にまとめる行の間隔（行送りの倍数）/ joining gap between lines (× leading) */
     var ILLUSTRATOR_TIMEOUT_SECONDS = 600;   /* Illustrator を待つ上限 / how long to wait for Illustrator */
     var ILLUSTRATOR_LAUNCH_SECONDS = 180;    /* 起動を待つ上限 / how long to wait for Illustrator to launch */
     var POLL_INTERVAL_MS = 250;
@@ -143,6 +143,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     var LARGE_OFFSET_LIMIT = 120;            /* これ以上ずれていたら位置を補正しない（pt）/ pt */
     var SAME_SIZE_TOLERANCE = 0.5;           /* 配置ボックスとトリミングを同じとみなす差（pt）/ pt */
     var OVERFLOW_MAX_STEPS = 40;             /* あふれを解消するために広げる回数の上限 / max widening steps */
+    var AI_HEADER_READ_BYTES = 262144;       /* .ai の PDF 互換ファイルの有無を調べる、先頭からの長さ（XMP が入る範囲）/ bytes read to check for PDF content */
     var MIN_MITER_LIMIT = 1;
     var MAX_MITER_LIMIT = 500;
 
@@ -248,8 +249,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
 
     // UIレイアウト（再利用パーツ）ここまで / End of the reusable UI layout
 
-    var ROW_LABEL_WIDTH = 96;      /* 行の項目名の幅（px）/ width of the row labels */
-    var NUMBER_FIELD_CHARACTERS = 5;
     var REPORT_SIZE = [540, 380];  /* 結果の欄の大きさ / size of the result field */
 
     // =========================================
@@ -336,52 +335,56 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
 
     var LABELS = {
         dialog: {
-            title: { ja: "配置した PDF をオブジェクトに変換", en: "Convert Placed PDF to Objects" },
+            title: { ja: "配置した PDF・AI ファイルをオブジェクトに変換", en: "Convert a Placed PDF or AI File to Objects" },
             resultTitle: { ja: "変換の結果", en: "Conversion Result" },
-            progressTitle: { ja: "PDF を変換しています", en: "Converting the PDF" }
+            progressTitle: { ja: "変換しています", en: "Converting" }
         },
         fieldLabel: {
             target: { ja: "対象", en: "Target" },
-            resolution: { ja: "解像度", en: "Resolution" },
-            horizontalGap: { ja: "横の間隔", en: "Horizontal gap" },
-            verticalGap: { ja: "縦の間隔", en: "Vertical gap" },
-            gapHandling: { ja: "間隔の扱い", en: "Gaps" },
-            originalFrame: { ja: "元のフレーム", en: "Original frame" }
+            gradients: { ja: "グラデーション", en: "Gradients" },
+            resolution: { ja: "画像の解像度", en: "Image resolution" }
         },
         text: {
             targetValue: { ja: "{name}（{page} ページ）", en: "{name} (page {page})" },
-            ppi: { ja: "ppi", en: "ppi" },
-            timesFontSize: { ja: "× 文字サイズ", en: "× font size" },
-            timesLeading: { ja: "× 行送り", en: "× leading" }
+            targetValueAi: { ja: "{name}（アートボード {page}）", en: "{name} (artboard {page})" },
+            ppi: { ja: "ppi", en: "ppi" }
         },
         panel: {
-            rasterize: { ja: "ラスタライズ", en: "Rasterize" },
             text: { ja: "テキスト", en: "Text" },
-            afterConversion: { ja: "変換後", en: "After Conversion" }
+            fills: { ja: "塗り", en: "Fills" },
+            originalPlacement: { ja: "元の配置", en: "Original Placement" }
         },
         checkbox: {
-            rasterizeGradients: { ja: "線形・円形グラデーションもラスタライズ", en: "Also rasterize linear and radial gradients" },
-            mergeText: { ja: "分かれたテキストを結合", en: "Merge split text" },
-            groupResult: { ja: "グループ化", en: "Group" }
+            insertSpaces: { ja: "つないだところにスペースを入れる", en: "Insert spaces where text is joined" },
+            groupResult: { ja: "変換したものをグループ化", en: "Group the converted objects" }
         },
         radio: {
-            insertSpaces: { ja: "スペースを入れる", en: "Insert spaces" },
-            closeGaps: { ja: "詰める", en: "Close up" },
+            mergeParagraphs: { ja: "段落にまとめる", en: "Merge into paragraphs" },
+            mergeLines: { ja: "行にまとめる", en: "Merge into lines" },
+            mergeNone: { ja: "まとめない", en: "Do not merge" },
+            keepGradients: { ja: "そのまま", en: "Keep" },
+            rasterizeGradients: { ja: "画像にする", en: "Rasterize" },
+            hideOriginal: { ja: "隠す", en: "Hide" },
             keepOriginal: { ja: "残す", en: "Keep" },
-            hideOriginal: { ja: "非表示のレイヤーに移す", en: "Move to a hidden layer" },
             removeOriginal: { ja: "削除", en: "Delete" }
         },
         tooltip: {
-            rasterizeGradients: {
-                ja: "オフなら、線形・円形グラデーションはグラデーションスウォッチで再現します。パターンやフリーグラデーションなどは、常に画像にします",
-                en: "When off, linear and radial gradients are rebuilt with gradient swatches. Patterns, freeform gradients and the like always become images"
+            mergeParagraphs: {
+                ja: "同じ行で近くにあるテキストを1行につなぎ、縦に並んだ行を1つの段落にまとめます",
+                en: "Joins nearby text on the same line, then gathers stacked lines into one paragraph"
             },
-            resolution: { ja: "画像にするものと、PDF の中の画像を書き出す解像度", en: "Resolution for rasterized objects and for the images exported from the PDF" },
-            horizontalGap: { ja: "同じ行で、この間隔（文字サイズの倍数）以下のテキストを1行につなぎます", en: "Joins text on the same line when the gap is at most this many times the font size" },
-            verticalGap: { ja: "縦に並んだ行で、この間隔（行送りの倍数）以下のものを1つの段落にまとめます", en: "Joins stacked lines into one paragraph when the gap is at most this many times the leading" },
-            insertSpaces: { ja: "つないだテキストの間隔の大きさに応じてスペースを入れます", en: "Inserts spaces matching the size of each gap" },
-            closeGaps: { ja: "つないだテキストの間隔を詰めます", en: "Joins the text without spaces" },
-            hideOriginal: { ja: "「{name}」レイヤー（なければ作ります）に移して隠します", en: "Moves the frame to the hidden layer \"{name}\" (created when missing)" }
+            mergeLines: { ja: "同じ行で近くにあるテキストを1行につなぎます。縦にはまとめません", en: "Joins nearby text on the same line only" },
+            mergeNone: { ja: "配置したファイルの中の分かれ方のまま、テキストフレームにします", en: "Keeps the text split as it is in the placed file" },
+            insertSpaces: { ja: "つないだテキストの間隔の大きさに応じてスペースを入れます。オフなら詰めます", en: "Inserts spaces matching each gap. When off, the text is closed up" },
+            keepGradients: { ja: "線形・円形グラデーションは、グラデーションスウォッチで再現します", en: "Rebuilds linear and radial gradients with gradient swatches" },
+            rasterizeGradients: {
+                ja: "線形・円形グラデーションも画像にします。パターンやフリーグラデーションなどは、どちらでも画像にします",
+                en: "Also rasterizes linear and radial gradients. Patterns, freeform gradients and the like are always rasterized"
+            },
+            resolution: { ja: "画像にするものと、配置したファイルの中の画像を書き出す解像度", en: "Resolution for rasterized objects and for the images exported from the placed file" },
+            hideOriginal: { ja: "「{name}」レイヤー（なければ作ります）に移して隠します", en: "Moves the frame to the hidden layer \"{name}\" (created when missing)" },
+            keepOriginal: { ja: "元の配置をそのまま残します", en: "Leaves the original placement as it is" },
+            removeOriginal: { ja: "元の配置を削除します", en: "Deletes the original placement" }
         },
         button: {
             cancel: { ja: "キャンセル", en: "Cancel" },
@@ -390,23 +393,25 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         },
         alert: {
             noDocument: { ja: "ドキュメントが開かれていません。", en: "No document is open." },
-            selectOne: { ja: "PDF を配置したフレームを1つ選択してください。", en: "Select one frame that holds a placed PDF." },
+            selectOne: { ja: "PDF か AI ファイルを配置したフレームを1つ選択してください。", en: "Select one frame that holds a placed PDF or AI file." },
             noGraphic: { ja: "選択したフレームに画像がありません。", en: "The selected frame holds no graphic." },
-            notLinked: { ja: "PDF が埋め込まれています。リンクで配置した PDF を選択してください。", en: "The PDF is embedded. Select a PDF placed as a link." },
-            notPdf: { ja: "配置しているファイルが PDF ではありません（{name}）。", en: "The placed file is not a PDF ({name})." },
+            notLinked: { ja: "ファイルが埋め込まれています。リンクで配置した PDF か AI ファイルを選択してください。", en: "The file is embedded. Select a PDF or AI file placed as a link." },
+            notSupported: { ja: "配置しているファイルが PDF でも AI ファイルでもありません（{name}）。", en: "The placed file is neither a PDF nor an AI file ({name})." },
+            aiWithoutPdf: {
+                ja: "PDF 互換ファイルを含めずに保存された AI ファイルです（{name}）。Illustrator で［PDF 互換ファイルを作成］をオンにして保存し直してください。",
+                en: "The AI file was saved without PDF content ({name}). Save it again in Illustrator with Create PDF Compatible File turned on."
+            },
             missingLink: { ja: "リンクが切れています（{name}）。リンクを更新してから実行してください。", en: "The link is missing ({name}). Relink it and try again." },
             notOnPage: { ja: "フレームがページの上にありません。", en: "The frame is not on a page." },
-            invalidResolution: { ja: "解像度は {min}〜{max} ppi の数値にしてください。", en: "Enter a resolution from {min} to {max} ppi." },
-            invalidGap: { ja: "間隔は 0 より大きく {max} 以下の数値にしてください。", en: "Enter a gap greater than 0 and up to {max}." },
             illustratorNotFound: { ja: "Illustrator が見つかりません。", en: "Illustrator was not found." },
             illustratorLaunchFailed: { ja: "Illustrator を起動できませんでした。", en: "Illustrator could not be launched." },
             illustratorTimeout: { ja: "Illustrator の処理が {seconds} 秒以内に終わりませんでした。", en: "Illustrator did not finish within {seconds} seconds." },
-            illustratorFailed: { ja: "Illustrator で PDF を読めませんでした。\n{message}", en: "Illustrator could not read the PDF.\n{message}" },
-            alreadyOpen: { ja: "Illustrator で同じ PDF が開かれています。閉じてから実行してください。", en: "The same PDF is open in Illustrator. Close it and try again." },
+            illustratorFailed: { ja: "Illustrator でファイルを読めませんでした。\n{message}", en: "Illustrator could not read the file.\n{message}" },
+            alreadyOpen: { ja: "Illustrator で同じファイルのドキュメントが開かれています。閉じてから実行してください。", en: "The same file is open as a document in Illustrator. Close it and try again." },
             nothingFound: { ja: "変換できるオブジェクトがありませんでした。", en: "Nothing could be converted." }
         },
         progress: {
-            waiting: { ja: "Illustrator で PDF を読んでいます... {seconds} 秒", en: "Reading the PDF in Illustrator... {seconds} s" },
+            waiting: { ja: "Illustrator でファイルを読んでいます... {seconds} 秒", en: "Reading the file in Illustrator... {seconds} s" },
             launching: { ja: "Illustrator を起動しています... {seconds} 秒", en: "Launching Illustrator... {seconds} s" },
             rereading: { ja: "文字を読み直しています...", en: "Re-reading the text..." },
             preparing: { ja: "テキストをまとめています...", en: "Arranging the text..." },
@@ -415,16 +420,30 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         },
         report: {
             heading: { ja: "{name}（{page} ページ）", en: "{name} (page {page})" },
+            headingAi: { ja: "{name}（アートボード {page}）", en: "{name} (artboard {page})" },
             created: { ja: "作ったもの", en: "Created" },
             paths: { ja: "パス", en: "Paths" },
             images: { ja: "画像", en: "Images" },
             texts: { ja: "テキスト", en: "Text frames" },
             rasterized: { ja: "うち画像にしたもの", en: "Rasterized objects (included in images)" },
+            rasterReasons: {
+                pattern: { ja: "パターン", en: "patterns" },
+                unsupportedColor: { ja: "再現できない塗り", en: "unsupported paints" },
+                freeformGradient: { ja: "フリーグラデーション", en: "freeform gradients" },
+                gradient: { ja: "グラデーション", en: "gradients" },
+                pathText: { ja: "パス上文字", en: "type on a path" },
+                symbol: { ja: "シンボル", en: "symbols" },
+                graph: { ja: "グラフ", en: "graphs" },
+                plugin: { ja: "ブレンド・エンベロープなど", en: "blends, envelopes and the like" },
+                mesh: { ja: "グラデーションメッシュ", en: "gradient meshes" },
+                otherObject: { ja: "その他のオブジェクト", en: "other objects" }
+            },
             merged: { ja: "テキストの結合 : {from} 個のフレーム → {to} 個", en: "Text merged: {from} frames → {to}" },
             notCreated: { ja: "作らなかったもの", en: "Not created" },
             emptyPaths: { ja: "塗りも線もないパス", en: "Paths without fill or stroke" },
             fillNoneTexts: { ja: "塗りのないテキスト（重ね描き）", en: "Text without fill (overprinted copies)" },
             hiddenItems: { ja: "非表示のオブジェクト", en: "Hidden objects" },
+            skippedLayers: { ja: "非表示・プリントしないレイヤー（テンプレートを含む）", en: "Hidden and non-printing layers (including templates)" },
             overflow: { ja: "あふれを解消できなかったテキスト", en: "Text frames still overflowing" },
             errors: { ja: "再構築できなかったもの", en: "Objects that failed" },
             firstError: { ja: "最初のエラー", en: "First error" },
@@ -432,21 +451,25 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             notices: { ja: "お知らせ", en: "Notes" },
             checklist: { ja: "確かめてほしい点", en: "Please check" },
             positionExact: { ja: "位置 : トリミング（CropBox）に合わせました。", en: "Position: matched to the crop box." },
+            positionExactAi: { ja: "位置 : アートボードに合わせました。", en: "Position: matched to the artboard." },
             positionContent: { ja: "位置 : 配置ボックスが中身の範囲とほぼ同じなので、中身の範囲に合わせました。", en: "Position: the placed box matches the content bounds, so the content bounds were used." },
-            positionCenter: { ja: "位置 : 配置ボックスの大きさがトリミングと異なるので、中央に合わせました。", en: "Position: the placed box differs from the crop box, so the content was centered." },
-            positionNone: { ja: "位置 : 配置ボックスとトリミングの差が大きい（{size} pt）ので、補正していません。位置を確かめてください。", en: "Position: the placed box differs from the crop box by {size} pt, so no correction was made. Check the position." },
+            positionCenter: { ja: "位置 : 配置ボックスの大きさがトリミング（AI ファイルはアートボード）と異なるので、中央に合わせました。", en: "Position: the placed box differs from the crop box (the artboard for an AI file), so the content was centered." },
+            positionNone: { ja: "位置 : 配置ボックスとトリミング（AI ファイルはアートボード）の差が大きい（{size} pt）ので、補正していません。位置を確かめてください。", en: "Position: the placed box differs from the crop box (the artboard for an AI file) by {size} pt, so no correction was made. Check the position." },
+            symbols: { ja: "シンボルを分解して作りました : {count} 個", en: "Symbols broken apart and rebuilt: {count}" },
+            appearance: { ja: "効果・ブラシなど、塗りと線のほかのアピアランスがありそうなオブジェクト : {count} 個（基本の塗りと線だけで作りました）", en: "Objects that seem to have effects, brushes or other appearance: {count} (rebuilt with the basic fill and stroke only)" },
             reread: { ja: "文字化けしたテキストを PDFKit で読み直しました : {count} 個", en: "Garbled text re-read with PDFKit: {count}" },
             rereadFailed: { ja: "読み直せなかったテキスト : {count} 個（文字が化けたままの可能性があります）", en: "Text that could not be re-read: {count} (may still be garbled)" },
             garbledWindows: { ja: "文字が化けているテキストがあるようです（{count} 個）。Windows では読み直せません。", en: "Some text looks garbled ({count}). It cannot be re-read on Windows." },
             kangxi: { ja: "康煕部首を通常の漢字に置き換えました : {count} 文字", en: "Kangxi radicals replaced with regular kanji: {count}" },
             spotToProcess: { ja: "ドキュメントにないスポットカラーをプロセスカラーにしました : {names}", en: "Spot colors not in the document became process colors: {names}" },
             imageFolder: { ja: "画像の保存先 : {path}", en: "Images saved in: {path}" },
-            originalHidden: { ja: "元のフレームを「{name}」レイヤーに移して隠しました。", en: "The original frame was moved to the hidden layer \"{name}\"." },
-            originalRemoved: { ja: "元のフレームを削除しました。", en: "The original frame was deleted." },
+            originalHidden: { ja: "元の配置を「{name}」レイヤーに移して隠しました。", en: "The original placement was moved to the hidden layer \"{name}\"." },
+            originalRemoved: { ja: "元の配置を削除しました。", en: "The original placement was deleted." },
             checkPosition: { ja: "文字の位置・改行・行送りが元と同じか", en: "Text position, line breaks and leading match the original" },
             checkFonts: { ja: "見つからないフォントを置き換えたか", en: "Missing fonts have been replaced" },
             checkImages: { ja: "画像にしたもの（パターン・グラデーションなど）の解像度と見た目", en: "Resolution and look of the rasterized objects" },
             checkEffects: { ja: "不透明度・効果・不透明マスクは再現していないので、元と見比べる", en: "Opacity, effects and opacity masks are not reproduced; compare with the original" },
+            checkAppearance: { ja: "AI ファイルの複数の塗り・線、ブラシは、基本の塗りと線だけになっているので、元と見比べる", en: "Multiple fills and strokes and brushes in an AI file become the basic fill and stroke only; compare with the original" },
             checkColors: { ja: "カラーとスウォッチ（画像は RGB の PNG になっています）", en: "Colors and swatches (images are RGB PNG files)" }
         }
     };
@@ -1329,8 +1352,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     // =========================================
 
     /**
-     * 選択から、リンク配置した PDF のフレームと画像を探す。対象にできなければ理由を知らせて null
-     * @returns {Object|null} { doc, frame, graphic, file, fileName, pageNumber, spread, layer }
+     * 選択から、リンク配置した PDF・.ai のフレームと画像を探す。対象にできなければ理由を知らせて null
+     * @returns {Object|null} { doc, frame, graphic, file, fileName, sourceKind（"pdf" / "ai"）, pageNumber, spread, layer }
      */
     function findTargetGraphic() {
         if (app.documents.length === 0) {
@@ -1361,13 +1384,18 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             notifyUser(getLabel("alert.notLinked"));
             return null;
         }
-        if (!/\.pdf$/i.test(link.name)) {
-            notifyUser(getLabel("alert.notPdf", { name: link.name }));
+        var sourceKind = /\.pdf$/i.test(link.name) ? "pdf" : (/\.ai$/i.test(link.name) ? "ai" : "");
+        if (!sourceKind) {
+            notifyUser(getLabel("alert.notSupported", { name: link.name }));
             return null;
         }
         var linkedFile = new File(link.filePath);
         if (isSameEnum(link.status, LinkStatus.LINK_MISSING) || isSameEnum(link.status, LinkStatus.LINK_INACCESSIBLE) || !linkedFile.exists) {
             notifyUser(getLabel("alert.missingLink", { name: link.name }));
+            return null;
+        }
+        if (sourceKind === "ai" && !hasPdfContent(linkedFile)) {
+            notifyUser(getLabel("alert.aiWithoutPdf", { name: link.name }));
             return null;
         }
         if (!frame.parentPage) {
@@ -1380,10 +1408,28 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             graphic: graphic,
             file: linkedFile,
             fileName: link.name,
+            sourceKind: sourceKind,
             pageNumber: graphic.pdfAttributes.pageNumber,
             spread: frame.parentPage.parent,
             layer: frame.itemLayer
         };
+    }
+
+    /**
+     * .ai に PDF 互換ファイルが含まれているか。
+     * 先頭が「%PDF」でないもの（古い形式）と、XMP の dc:format が Illustrator の形式のもの
+     * （［PDF 互換ファイルを作成］オフで保存すると、PDF の部分は「PDF 互換ファイルなし」の案内のページだけになる）は含まれていない
+     * @param {File} aiFile - .ai ファイル
+     * @returns {boolean} 含まれていれば true
+     */
+    function hasPdfContent(aiFile) {
+        aiFile.encoding = "BINARY";
+        if (!aiFile.open("r")) return false;
+        var head = aiFile.read(AI_HEADER_READ_BYTES);
+        aiFile.close();
+        if (head.substring(0, 4) !== "%PDF") return false;
+        var formatMatch = head.match(/<dc:format>([^<]*)<\/dc:format>/);
+        return !(formatMatch && formatMatch[1] === "application/vnd.adobe.illustrator");
     }
 
     /**
@@ -1423,69 +1469,80 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         var targetRow = dialog.add("group");
         setupRow(targetRow, "fill", 6);
         targetRow.add("statictext", undefined, labelText("fieldLabel.target"));
-        var targetValue = targetRow.add("statictext", undefined, getLabel("text.targetValue", { name: target.fileName, page: target.pageNumber }));
+        var targetValue = targetRow.add("statictext", undefined, getLabel(target.sourceKind === "ai" ? "text.targetValueAi" : "text.targetValue", { name: target.fileName, page: target.pageNumber }));
         targetValue.alignment = ["fill", "center"];
-
-        /* ラスタライズ / Rasterize */
-        var rasterizePanel = dialog.add("panel", undefined, getLabel("panel.rasterize"));
-        setupPanel(rasterizePanel, 8);
-        var rasterizeGradientsCheckbox = rasterizePanel.add("checkbox", undefined, getLabel("checkbox.rasterizeGradients"));
-        rasterizeGradientsCheckbox.value = options.rasterizeGradients;
-        rasterizeGradientsCheckbox.helpTip = getLabel("tooltip.rasterizeGradients");
-        var resolutionRow = addNumberRow(rasterizePanel, "fieldLabel.resolution", options.resolution, "text.ppi");
-        resolutionRow.field.helpTip = getLabel("tooltip.resolution");
 
         /* テキスト / Text */
         var textPanel = dialog.add("panel", undefined, getLabel("panel.text"));
-        setupPanel(textPanel, 8);
-        var mergeCheckbox = textPanel.add("checkbox", undefined, getLabel("checkbox.mergeText"));
-        mergeCheckbox.value = options.mergeText;
-        var horizontalRow = addNumberRow(textPanel, "fieldLabel.horizontalGap", options.horizontalGap, "text.timesFontSize");
-        horizontalRow.field.helpTip = getLabel("tooltip.horizontalGap");
-        var verticalRow = addNumberRow(textPanel, "fieldLabel.verticalGap", options.verticalGap, "text.timesLeading");
-        verticalRow.field.helpTip = getLabel("tooltip.verticalGap");
-        var gapRow = textPanel.add("group");
-        setupRow(gapRow, "left", 6);
-        var gapLabel = gapRow.add("statictext", undefined, labelText("fieldLabel.gapHandling"));
-        gapLabel.preferredSize.width = ROW_LABEL_WIDTH;
-        gapLabel.justify = "right";
-        var insertSpacesRadio = gapRow.add("radiobutton", undefined, getLabel("radio.insertSpaces"));
-        var closeGapsRadio = gapRow.add("radiobutton", undefined, getLabel("radio.closeGaps"));
-        insertSpacesRadio.helpTip = getLabel("tooltip.insertSpaces");
-        closeGapsRadio.helpTip = getLabel("tooltip.closeGaps");
-        insertSpacesRadio.value = options.gapHandling !== "close";
-        closeGapsRadio.value = options.gapHandling === "close";
-
-        /* 結合のオンオフで、間隔の項目をディム表示にする / Dim the gap rows when merging is off */
-        mergeCheckbox.onClick = function () {
-            horizontalRow.group.enabled = mergeCheckbox.value;
-            verticalRow.group.enabled = mergeCheckbox.value;
-            gapRow.enabled = mergeCheckbox.value;
+        setupPanel(textPanel, 6);
+        var mergeParagraphsRadio = textPanel.add("radiobutton", undefined, getLabel("radio.mergeParagraphs"));
+        var mergeLinesRadio = textPanel.add("radiobutton", undefined, getLabel("radio.mergeLines"));
+        var mergeNoneRadio = textPanel.add("radiobutton", undefined, getLabel("radio.mergeNone"));
+        mergeParagraphsRadio.helpTip = getLabel("tooltip.mergeParagraphs");
+        mergeLinesRadio.helpTip = getLabel("tooltip.mergeLines");
+        mergeNoneRadio.helpTip = getLabel("tooltip.mergeNone");
+        mergeParagraphsRadio.value = options.textMerge === "paragraphs";
+        mergeLinesRadio.value = options.textMerge === "lines";
+        mergeNoneRadio.value = options.textMerge === "none";
+        var insertSpacesCheckbox = textPanel.add("checkbox", undefined, getLabel("checkbox.insertSpaces"));
+        insertSpacesCheckbox.helpTip = getLabel("tooltip.insertSpaces");
+        insertSpacesCheckbox.value = options.insertSpaces;
+        /* まとめないときは、スペースの項目をディム表示にする / Dim the spaces option when nothing is merged */
+        var updateInsertSpaces = function () {
+            insertSpacesCheckbox.enabled = !mergeNoneRadio.value;
         };
-        mergeCheckbox.onClick();
+        mergeParagraphsRadio.onClick = updateInsertSpaces;
+        mergeLinesRadio.onClick = updateInsertSpaces;
+        mergeNoneRadio.onClick = updateInsertSpaces;
+        updateInsertSpaces();
 
-        /* 変換後 / After conversion */
-        var afterPanel = dialog.add("panel", undefined, getLabel("panel.afterConversion"));
-        setupPanel(afterPanel, 8);
-        var groupCheckbox = afterPanel.add("checkbox", undefined, getLabel("checkbox.groupResult"));
-        groupCheckbox.value = options.groupResult;
-        var originalRow = afterPanel.add("group");
+        /* 塗り / Fills */
+        var fillsPanel = dialog.add("panel", undefined, getLabel("panel.fills"));
+        setupPanel(fillsPanel, 8);
+        var gradientRow = fillsPanel.add("group");
+        setupRow(gradientRow, "left", 6);
+        var gradientLabel = gradientRow.add("statictext", undefined, labelText("fieldLabel.gradients"));
+        var keepGradientsRadio = gradientRow.add("radiobutton", undefined, getLabel("radio.keepGradients"));
+        var rasterizeGradientsRadio = gradientRow.add("radiobutton", undefined, getLabel("radio.rasterizeGradients"));
+        keepGradientsRadio.helpTip = getLabel("tooltip.keepGradients");
+        rasterizeGradientsRadio.helpTip = getLabel("tooltip.rasterizeGradients");
+        keepGradientsRadio.value = !options.rasterizeGradients;
+        rasterizeGradientsRadio.value = options.rasterizeGradients;
+        var resolutionRow = fillsPanel.add("group");
+        setupRow(resolutionRow, "left", 6);
+        var resolutionLabel = resolutionRow.add("statictext", undefined, labelText("fieldLabel.resolution"));
+        resolutionLabel.helpTip = getLabel("tooltip.resolution");
+        var resolutionRadios = [];
+        for (var r = 0; r < RESOLUTION_CHOICES.length; r++) {
+            var resolutionRadio = resolutionRow.add("radiobutton", undefined, String(RESOLUTION_CHOICES[r]));
+            resolutionRadio.helpTip = getLabel("tooltip.resolution");
+            resolutionRadio.value = RESOLUTION_CHOICES[r] === options.resolution;
+            resolutionRadios.push(resolutionRadio);
+        }
+        resolutionRow.add("statictext", undefined, getLabel("text.ppi"));
+        /* 項目名の幅をそろえ、右揃えにする / Give the row labels the same width, right-aligned */
+        var fillLabelWidth = Math.max(gradientLabel.graphics.measureString(gradientLabel.text)[0], resolutionLabel.graphics.measureString(resolutionLabel.text)[0]);
+        gradientLabel.preferredSize.width = fillLabelWidth;
+        resolutionLabel.preferredSize.width = fillLabelWidth;
+        gradientLabel.justify = "right";
+        resolutionLabel.justify = "right";
+
+        /* 元の配置 / Original placement */
+        var originalPanel = dialog.add("panel", undefined, getLabel("panel.originalPlacement"));
+        setupPanel(originalPanel, 8);
+        var originalRow = originalPanel.add("group");
         setupRow(originalRow, "left", 6);
-        originalRow.alignChildren = ["left", "top"];
-        var originalLabel = originalRow.add("statictext", undefined, labelText("fieldLabel.originalFrame"));
-        originalLabel.preferredSize.width = ROW_LABEL_WIDTH;
-        originalLabel.justify = "right";
-        var originalRadioGroup = originalRow.add("group");
-        originalRadioGroup.orientation = "column";
-        originalRadioGroup.alignChildren = ["left", "top"];
-        originalRadioGroup.spacing = 6;
-        var keepRadio = originalRadioGroup.add("radiobutton", undefined, getLabel("radio.keepOriginal"));
-        var hideRadio = originalRadioGroup.add("radiobutton", undefined, getLabel("radio.hideOriginal"));
-        var removeRadio = originalRadioGroup.add("radiobutton", undefined, getLabel("radio.removeOriginal"));
+        var hideRadio = originalRow.add("radiobutton", undefined, getLabel("radio.hideOriginal"));
+        var keepRadio = originalRow.add("radiobutton", undefined, getLabel("radio.keepOriginal"));
+        var removeRadio = originalRow.add("radiobutton", undefined, getLabel("radio.removeOriginal"));
         hideRadio.helpTip = getLabel("tooltip.hideOriginal", { name: ORIGINAL_LAYER_NAME });
-        keepRadio.value = options.originalFrame === "keep";
+        keepRadio.helpTip = getLabel("tooltip.keepOriginal");
+        removeRadio.helpTip = getLabel("tooltip.removeOriginal");
         hideRadio.value = options.originalFrame === "hide";
+        keepRadio.value = options.originalFrame === "keep";
         removeRadio.value = options.originalFrame === "remove";
+        var groupCheckbox = originalPanel.add("checkbox", undefined, getLabel("checkbox.groupResult"));
+        groupCheckbox.value = options.groupResult;
 
         var buttonRow = addButtonRow(dialog);
         buttonRow.rightGroup.add("button", undefined, getLabel("button.cancel"), { name: "cancel" });
@@ -1493,64 +1550,23 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         alignRightOnlyButtonRow(buttonRow);
 
         btnConvert.onClick = function () {
-            var resolution = Number(resolutionRow.field.text);
-            if (isNaN(resolution) || resolution < RESOLUTION_MIN || resolution > RESOLUTION_MAX) {
-                alert(getLabel("alert.invalidResolution", { min: RESOLUTION_MIN, max: RESOLUTION_MAX }));
-                resolutionRow.field.active = true;
-                return;
+            if (mergeLinesRadio.value) options.textMerge = "lines";
+            else if (mergeNoneRadio.value) options.textMerge = "none";
+            else options.textMerge = "paragraphs";
+            options.insertSpaces = insertSpacesCheckbox.value;
+            options.rasterizeGradients = rasterizeGradientsRadio.value;
+            for (var c = 0; c < resolutionRadios.length; c++) {
+                if (resolutionRadios[c].value) options.resolution = RESOLUTION_CHOICES[c];
             }
-            var horizontalGap = Number(horizontalRow.field.text);
-            var verticalGap = Number(verticalRow.field.text);
-            if (mergeCheckbox.value && (!isValidGap(horizontalGap) || !isValidGap(verticalGap))) {
-                alert(getLabel("alert.invalidGap", { max: GAP_MAX }));
-                return;
-            }
-            options.rasterizeGradients = rasterizeGradientsCheckbox.value;
-            options.resolution = Math.round(resolution);
-            options.mergeText = mergeCheckbox.value;
-            if (mergeCheckbox.value) {
-                options.horizontalGap = horizontalGap;
-                options.verticalGap = verticalGap;
-            }
-            options.gapHandling = closeGapsRadio.value ? "close" : "space";
-            options.groupResult = groupCheckbox.value;
             if (keepRadio.value) options.originalFrame = "keep";
             else if (removeRadio.value) options.originalFrame = "remove";
             else options.originalFrame = "hide";
+            options.groupResult = groupCheckbox.value;
             dialog.close(1);
         };
 
         addVersionFooter(dialog);
         return dialog.show() === 1 ? options : null;
-    }
-
-    /**
-     * 結合の間隔として使える値か
-     * @param {number} gapValue - 入力値
-     * @returns {boolean} 使えれば true
-     */
-    function isValidGap(gapValue) {
-        return !isNaN(gapValue) && gapValue > 0 && gapValue <= GAP_MAX;
-    }
-
-    /**
-     * 「項目名 : [数値] 単位」の行を足す
-     * @param {Panel} parentPanel - 足す先
-     * @param {string} labelPath - 項目名の LABELS のパス
-     * @param {number} initialValue - 初期値
-     * @param {string} unitPath - 単位の LABELS のパス
-     * @returns {{group: Group, field: EditText}} 行と入力欄
-     */
-    function addNumberRow(parentPanel, labelPath, initialValue, unitPath) {
-        var rowGroup = parentPanel.add("group");
-        setupRow(rowGroup, "left", 6);
-        var rowLabel = rowGroup.add("statictext", undefined, labelText(labelPath));
-        rowLabel.preferredSize.width = ROW_LABEL_WIDTH;
-        rowLabel.justify = "right";
-        var numberField = rowGroup.add("edittext", undefined, String(initialValue));
-        numberField.characters = NUMBER_FIELD_CHARACTERS;
-        rowGroup.add("statictext", undefined, getLabel(unitPath));
-        return { group: rowGroup, field: numberField };
     }
 
     // =========================================
@@ -1586,7 +1602,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     // =========================================
 
     /**
-     * Illustrator に PDF のページを読ませ、結果を返す。失敗したら知らせて null
+     * Illustrator に PDF のページ（.ai はアートボード）を読ませ、結果を返す。失敗したら知らせて null
      * @param {Object} target - 対象
      * @param {Object} options - オプション
      * @param {Object} progress - 進捗
@@ -1610,6 +1626,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         var doneFile = new File(runFolder.fsName + "/illustrator-done.txt");
         var job = {
             pdfPath: target.file.fsName,
+            sourceKind: target.sourceKind,
             pageNumber: target.pageNumber,
             resolution: options.resolution,
             rasterizeGradients: options.rasterizeGradients,
@@ -1700,7 +1717,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
 
     /**
      * 実行ごとの作業フォルダー（画像の書き出し先）を作る。前回のリンクを上書きしないように、日時の名前にする
-     * @param {File} pdfFile - 配置している PDF
+     * @param {File} pdfFile - 配置しているファイル
      * @returns {Folder} 作ったフォルダー
      */
     function createRunFolder(pdfFile) {
@@ -1801,8 +1818,12 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         var job = eval("(" + jobSource + ")");
         var result = {
             ok: false, error: "", alreadyOpen: false, artboard: [0, 0], contentBounds: null, items: [],
-            counts: { emptyPaths: 0, hidden: 0, imageErrors: 0 }, rasterReasons: {}, imageError: ""
+            counts: { emptyPaths: 0, hidden: 0, imageErrors: 0, skippedLayers: 0, symbols: 0, appearance: 0 }, rasterReasons: {}, imageError: ""
         };
+        var isAi = job.sourceKind === "ai";
+        var workLayerName = "IdConvertPlacedPdfToObjects work";
+        var workLayer = null;
+        var artboardMask = null;
         var pdfOptions = app.preferences.PDFFileOptions;
         var savedPageToOpen = pdfOptions.pageToOpen;
         var savedCropBox = pdfOptions.pDFCropToBox;
@@ -1834,6 +1855,50 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         function nextOrder() {
             orderCount++;
             return orderCount;
+        }
+        function intersectBounds(first, second) {
+            var area = [Math.max(first[0], second[0]), Math.max(first[1], second[1]), Math.min(first[2], second[2]), Math.min(first[3], second[3])];
+            return (area[0] < area[2] && area[1] < area[3]) ? area : null;
+        }
+        function findArtboardPlacement(item) {
+            var itemBounds = toLocalBounds(item.visibleBounds);
+            var area = artboardMask.bounds;
+            var tolerance = 0.01;
+            if (!intersectBounds(itemBounds, area)) return "outside";
+            if (itemBounds[0] >= area[0] - tolerance && itemBounds[1] >= area[1] - tolerance && itemBounds[2] <= area[2] + tolerance && itemBounds[3] <= area[3] + tolerance) return "inside";
+            return "crossing";
+        }
+        function createArtboardMask(width, height) {
+            var corners = [[0, 0], [width, 0], [width, height], [0, height]];
+            var points = [];
+            for (var i = 0; i < corners.length; i++) points.push([corners[i], corners[i], corners[i]]);
+            return { subpaths: [{ points: points, closed: true }], bounds: [0, 0, width, height] };
+        }
+        function hasExtraAppearance(item, paint) {
+            var geometric = item.geometricBounds;
+            var visible = item.visibleBounds;
+            var allowance = 1;
+            if (paint.stroke) allowance += paint.strokeWidth / 2 * (paint.join === "MITERENDJOIN" ? Math.min(Math.max(paint.miter, 1), 4) : 1);
+            return visible[0] < geometric[0] - allowance || visible[1] > geometric[1] + allowance ||
+                visible[2] > geometric[2] + allowance || visible[3] < geometric[3] - allowance;
+        }
+        function processSymbol(item, clipMask, inheritedBlend) {
+            if (!workLayer) {
+                addImage(item, clipMask, "symbol", inheritedBlend);
+                return;
+            }
+            var holder = workLayer.groupItems.add();
+            try {
+                item.duplicate(holder, ElementPlacement.PLACEATEND);
+                holder.symbolItems[0].breakLink();
+            } catch (breakError) {
+                holder.remove();
+                addImage(item, clipMask, "symbol", inheritedBlend);
+                return;
+            }
+            result.counts.symbols++;
+            processGroup(holder, clipMask, inheritedBlend);
+            holder.remove();
         }
         function describeColor(color) {
             var kind = color.typename;
@@ -2019,6 +2084,11 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             }
             var evenOdd = false;
             try { evenOdd = subpaths.length > 1 && paintSource.evenodd === true; } catch (evenOddError) { evenOdd = false; }
+            if (isAi) {
+                try {
+                    if (hasExtraAppearance(item, paint)) result.counts.appearance++;
+                } catch (appearanceError) {}
+            }
             result.items.push({ type: "path", order: nextOrder(), subpaths: subpaths, evenOdd: evenOdd, paint: paint, clip: clipMask });
         }
         function readCharacterFormat(textRange) {
@@ -2047,7 +2117,15 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             record.blend = enumName(frame.blendingMode);
             if (record.blend === "NORMAL" && inheritedBlend) record.blend = inheritedBlend;
             if (kindName === "POINTTEXT") record.anchor = toLocalPoint(frame.anchor);
-            else record.areaBounds = toLocalBounds(frame.textPath.geometricBounds);
+            else {
+                var areaShapeBounds = null;
+                try {
+                    areaShapeBounds = frame.textPath.geometricBounds;
+                } catch (areaBoundsError) {
+                    areaShapeBounds = null;
+                }
+                record.areaBounds = toLocalBounds(areaShapeBounds || frame.geometricBounds);
+            }
             var wholeFormat = readCharacterFormat(frame.textRange);
             var characters = frame.textRange.characters;
             var lastRun = null;
@@ -2099,6 +2177,11 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             for (var i = children.length - 1; i >= 0; i--) processItem(children[i], activeMask, childBlend);
         }
         function processItem(item, clipMask, inheritedBlend) {
+            if (artboardMask && clipMask === artboardMask) {
+                var placement = findArtboardPlacement(item);
+                if (placement === "outside") return;
+                if (placement === "inside") clipMask = null;
+            }
             if (item.hidden) {
                 result.counts.hidden++;
                 return;
@@ -2118,17 +2201,33 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 addText(item, inheritedBlend);
             } else if (kind === "RasterItem" || kind === "PlacedItem") {
                 addImage(item, clipMask, "", inheritedBlend);
+            } else if (kind === "SymbolItem") {
+                processSymbol(item, clipMask, inheritedBlend);
+            } else if (kind === "GraphItem") {
+                addImage(item, clipMask, "graph", inheritedBlend);
+            } else if (kind === "PluginItem") {
+                addImage(item, clipMask, "plugin", inheritedBlend);
+            } else if (kind === "MeshItem") {
+                addImage(item, clipMask, "mesh", inheritedBlend);
             } else {
                 addImage(item, clipMask, "otherObject", inheritedBlend);
             }
         }
         function processLayer(layer) {
-            if (!layer.visible) return;
+            if (layer.name === workLayerName) return;
+            if (!layer.visible || (isAi && !layer.printable)) {
+                result.counts.skippedLayers++;
+                return;
+            }
             for (var s = layer.layers.length - 1; s >= 0; s--) processLayer(layer.layers[s]);
             var items = layer.pageItems;
             for (var i = items.length - 1; i >= 0; i--) {
-                if (!items[i].hidden) contentBounds = unionBounds(contentBounds, toLocalBounds(items[i].visibleBounds));
-                processItem(items[i], null, "");
+                if (!items[i].hidden) {
+                    var itemBounds = toLocalBounds(items[i].visibleBounds);
+                    if (artboardMask) itemBounds = intersectBounds(itemBounds, artboardMask.bounds);
+                    if (itemBounds) contentBounds = unionBounds(contentBounds, itemBounds);
+                }
+                processItem(items[i], artboardMask, "");
             }
         }
         function writeText(path, text) {
@@ -2149,8 +2248,10 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                     openPaths[app.documents[d].name] = true;
                 }
             }
-            pdfOptions.pageToOpen = job.pageNumber;
-            pdfOptions.pDFCropToBox = PDFBoxType.PDFCROPBOX;
+            if (!isAi) {
+                pdfOptions.pageToOpen = job.pageNumber;
+                pdfOptions.pDFCropToBox = PDFBoxType.PDFCROPBOX;
+            }
             app.userInteractionLevel = UserInteractionLevel.DONTDISPLAYALERTS;
             sourceDoc = app.open(new File(job.pdfPath));
             sourcePath = sourceDoc.fullName.fsName;
@@ -2160,10 +2261,18 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 result.alreadyOpen = true;
                 sourcePath = "";
             } else {
-                var artboardRect = sourceDoc.artboards[0].artboardRect;
+                var artboardIndex = isAi ? job.pageNumber - 1 : 0;
+                if (artboardIndex < 0 || artboardIndex >= sourceDoc.artboards.length) throw new Error("Artboard " + job.pageNumber + " was not found.");
+                var artboardRect = sourceDoc.artboards[artboardIndex].artboardRect;
                 artboardLeft = artboardRect[0];
                 artboardTop = artboardRect[1];
                 result.artboard = [artboardRect[2] - artboardRect[0], artboardRect[1] - artboardRect[3]];
+                if (isAi) {
+                    artboardMask = createArtboardMask(result.artboard[0], result.artboard[1]);
+                    workLayer = sourceDoc.layers.add();
+                    workLayer.name = workLayerName;
+                    workLayer.zOrder(ZOrderMethod.SENDTOBACK);
+                }
                 for (var layerIndex = sourceDoc.layers.length - 1; layerIndex >= 0; layerIndex--) processLayer(sourceDoc.layers[layerIndex]);
                 result.contentBounds = contentBounds;
                 result.ok = true;
@@ -2218,6 +2327,9 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     function prepareBuildPlan(extraction, target, options, progress, report) {
         report.counts.emptyPaths += extraction.counts.emptyPaths;
         report.counts.hidden += extraction.counts.hidden;
+        report.counts.skippedLayers += extraction.counts.skippedLayers || 0;
+        report.counts.symbols += extraction.counts.symbols || 0;
+        report.counts.appearance += extraction.counts.appearance || 0;
         report.rasterReasons = extraction.rasterReasons;
         if (extraction.counts.imageErrors > 0) {
             report.counts.errors += extraction.counts.imageErrors;
@@ -2499,7 +2611,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 if (currentChain) {
                     var last = currentChain.fragments[currentChain.fragments.length - 1];
                     var estimatedEnd = last.x0 + last.characterCount * last.size;
-                    if (fragment.x0 - estimatedEnd > Math.max(options.horizontalGap, 1) * fragment.size) currentChain = null;
+                    if (fragment.x0 - estimatedEnd > HORIZONTAL_GAP * fragment.size) currentChain = null;
                 }
                 fragment.characterCount = characterCount;
                 if (!currentChain) {
@@ -2728,9 +2840,9 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             if (!textRecords[i].fragment) tasks.push(createStandaloneTextTask(textRecords[i]));
         }
         var lines = buildLines(fragments, options);
-        var paragraphs = options.mergeText ? buildParagraphs(lines, options) : wrapLinesAsParagraphs(lines);
+        var paragraphs = options.textMerge === "paragraphs" ? buildParagraphs(lines, options) : wrapLinesAsParagraphs(lines);
         for (var p = 0; p < paragraphs.length; p++) tasks.push(createMergedTextTask(paragraphs[p]));
-        if (options.mergeText) {
+        if (options.textMerge !== "none") {
             report.counts.textSources = textRecords.length;
             report.counts.textResults = tasks.length;
         }
@@ -2835,7 +2947,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             var rowFragments = rows[r].fragments;
             for (var i = 0; i < rowFragments.length; i++) {
                 var fragment = rowFragments[i];
-                if (currentLine && options.mergeText && canJoinOnLine(currentLine, fragment, options)) {
+                if (currentLine && options.textMerge !== "none" && canJoinOnLine(currentLine, fragment, options)) {
                     appendFragmentToLine(currentLine, fragment, options);
                 } else {
                     currentLine = createLine(fragment);
@@ -2890,7 +3002,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     function canJoinOnLine(line, fragment, options) {
         var size = Math.max(line.size, fragment.size);
         var gap = fragment.x0 - line.x1;
-        return gap <= options.horizontalGap * size && gap >= -0.5 * size;
+        return gap <= HORIZONTAL_GAP * size && gap >= -0.5 * size;
     }
 
     /**
@@ -2902,7 +3014,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      */
     function appendFragmentToLine(line, fragment, options) {
         var gap = fragment.x0 - line.x1;
-        if (options.gapHandling === "space") {
+        if (options.insertSpaces) {
             var lastRun = line.runs[line.runs.length - 1];
             var spaceText = createGapSpaces(gap, Math.max(line.size, fragment.size), lastRun.text, joinRunTexts(fragment.record.runs));
             if (spaceText) line.runs.push(copyRunWithText(lastRun, spaceText));
@@ -2971,7 +3083,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 var paragraph = paragraphs[p];
                 var lastLine = paragraph.lines[paragraph.lines.length - 1];
                 var gap = line.baseline - lastLine.baseline;
-                if (gap <= lastLine.size * 0.5 || gap > options.verticalGap * lastLine.leading) continue;
+                if (gap <= lastLine.size * 0.5 || gap > VERTICAL_GAP * lastLine.leading) continue;
                 if (!isSimilarSize(line.size, lastLine.size)) continue;
                 if (paragraph.lines.length >= 2 && Math.abs(gap - paragraph.lineGap) > paragraph.lineGap * 0.2) continue;
                 var align = findSharedAlignment(paragraph, line);
@@ -3740,7 +3852,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     }
 
     /**
-     * 画像（PDF の中の画像・画像にしたもの）を配置する。クリッピングマスクがあれば、マスクの形のフレームに入れる
+     * 画像（配置したファイルの中の画像・画像にしたもの）を配置する。クリッピングマスクがあれば、マスクの形のフレームに入れる
      * @param {Object} task - 画像の作業
      * @param {Object} context - 再構築の文脈
      * @returns {PageItem} フレーム
@@ -4296,8 +4408,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         return {
             resolve: function (sourceFont) {
                 var postscriptName = stripSubsetPrefix(sourceFont.name || "");
-                var family = stripSubsetPrefix(sourceFont.family || "");
-                var style = sourceFont.style || "";
+                var family = stripCMapSuffix(stripSubsetPrefix(sourceFont.family || ""));
+                var style = stripCMapSuffix(sourceFont.style || "");
                 var key = postscriptName + "|" + family + "|" + style;
                 if (resolved[key]) return resolved[key];
                 var fontName = "";
@@ -4364,6 +4476,16 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      */
     function stripSubsetPrefix(fontName) {
         return fontName.replace(/^[A-Z]{6}\+/, "");
+    }
+
+    /**
+     * フォントのファミリー名・スタイル名の末尾の CMap の名前（「-83pv-RKSJ-H」など）を外す
+     * （PDF を開いて保存した AI ファイルでは、ファミリー名・スタイル名に付いていることがある）
+     * @param {string} fontName - ファミリー名・スタイル名
+     * @returns {string} 外した名前
+     */
+    function stripCMapSuffix(fontName) {
+        return fontName.replace(/[\s\-]*(?:[0-9]+(?:pv|ms)-RKSJ|Ext-RKSJ|Add-RKSJ|Uni[A-Za-z0-9]+-UTF(?:8|16|32)|Identity|EUC)-[HV]$/, "");
     }
 
     /**
@@ -4439,9 +4561,11 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     function createReport(target) {
         return {
             fileName: target.fileName,
+            sourceKind: target.sourceKind,
             pageNumber: target.pageNumber,
             counts: {
                 paths: 0, images: 0, texts: 0, rasterized: 0, emptyPaths: 0, fillNoneTexts: 0, hidden: 0,
+                skippedLayers: 0, symbols: 0, appearance: 0,
                 overflow: 0, errors: 0, textSources: 0, textResults: 0,
                 reread: 0, rereadFailed: 0, garbledOnWindows: 0, kangxi: 0
             },
@@ -4464,12 +4588,13 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     function composeReportText(report) {
         var counts = report.counts;
         var lines = [];
-        lines.push(getLabel("report.heading", { name: report.fileName, page: report.pageNumber }));
+        var isAi = report.sourceKind === "ai";
+        lines.push(getLabel(isAi ? "report.headingAi" : "report.heading", { name: report.fileName, page: report.pageNumber }));
         lines.push("");
         lines.push("■ " + getLabel("report.created"));
         lines.push(labelValueText("report.paths", counts.paths));
         lines.push(labelValueText("report.images", counts.images));
-        if (counts.rasterized > 0) lines.push("  " + labelValueText("report.rasterized", counts.rasterized));
+        if (counts.rasterized > 0) lines.push("  " + labelValueText("report.rasterized", counts.rasterized) + composeRasterReasons(report.rasterReasons));
         lines.push(labelValueText("report.texts", counts.texts));
         if (counts.textSources > 0) lines.push(getLabel("report.merged", { from: counts.textSources, to: counts.textResults }));
 
@@ -4477,6 +4602,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         if (counts.emptyPaths > 0) skipped.push(labelValueText("report.emptyPaths", counts.emptyPaths));
         if (counts.fillNoneTexts > 0) skipped.push(labelValueText("report.fillNoneTexts", counts.fillNoneTexts));
         if (counts.hidden > 0) skipped.push(labelValueText("report.hiddenItems", counts.hidden));
+        if (counts.skippedLayers > 0) skipped.push(labelValueText("report.skippedLayers", counts.skippedLayers));
         if (counts.overflow > 0) skipped.push(labelValueText("report.overflow", counts.overflow));
         if (counts.errors > 0) {
             skipped.push(labelValueText("report.errors", counts.errors));
@@ -4499,7 +4625,9 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         if (report.positionMode === "content") lines.push("- " + getLabel("report.positionContent"));
         else if (report.positionMode === "center") lines.push("- " + getLabel("report.positionCenter"));
         else if (report.positionMode === "none") lines.push("- " + getLabel("report.positionNone", { size: report.positionOffset }));
-        else lines.push("- " + getLabel("report.positionExact"));
+        else lines.push("- " + getLabel(isAi ? "report.positionExactAi" : "report.positionExact"));
+        if (counts.symbols > 0) lines.push("- " + getLabel("report.symbols", { count: counts.symbols }));
+        if (counts.appearance > 0) lines.push("- " + getLabel("report.appearance", { count: counts.appearance }));
         if (counts.reread > 0) lines.push("- " + getLabel("report.reread", { count: counts.reread }));
         if (counts.rereadFailed > 0) lines.push("- " + getLabel("report.rereadFailed", { count: counts.rereadFailed }));
         if (counts.garbledOnWindows > 0) lines.push("- " + getLabel("report.garbledWindows", { count: counts.garbledOnWindows }));
@@ -4515,8 +4643,25 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         if (report.missingFonts.length > 0) lines.push("□ " + getLabel("report.checkFonts"));
         if (counts.rasterized > 0) lines.push("□ " + getLabel("report.checkImages"));
         lines.push("□ " + getLabel("report.checkEffects"));
+        if (isAi) lines.push("□ " + getLabel("report.checkAppearance"));
         lines.push("□ " + getLabel("report.checkColors"));
         return lines.join("\n");
+    }
+
+    /**
+     * 画像にした理由の内訳を「（パス上文字 1、シンボル 2）」の形にする
+     * @param {Object} rasterReasons - 理由 → 数
+     * @returns {string} 内訳（なければ空文字）
+     */
+    function composeRasterReasons(rasterReasons) {
+        var parts = [];
+        for (var reason in rasterReasons) {
+            if (!rasterReasons.hasOwnProperty(reason)) continue;
+            var reasonLabel = LABELS.report.rasterReasons[reason] ? getLabel("report.rasterReasons." + reason) : reason;
+            parts.push(reasonLabel + " " + rasterReasons[reason]);
+        }
+        if (parts.length === 0) return "";
+        return getCurrentLang() === "ja" ? "（" + parts.join("、") + "）" : " (" + parts.join(", ") + ")";
     }
 
     /**
