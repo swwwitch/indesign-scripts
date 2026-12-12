@@ -560,6 +560,14 @@ https://github.com/swwwitch/indesign-scripts/blob/main/jsx/misc/IdCleanupPastebo
 
 詳細：[README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdCleanupPasteboard.md)
 
+### 配置した PDF をオブジェクトに変換
+
+リンク配置した PDF の1ページを Illustrator で読み込み、InDesign のパス・画像・編集できるテキストに置き換えます。PowerPoint などから書き出した PDF の文字化け（macOS）や、1文字ずつに分かれたテキストにも対応します。
+
+https://github.com/swwwitch/indesign-scripts/blob/main/jsx/misc/IdConvertPlacedPdfToObjects.jsx
+
+詳細：[README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdConvertPlacedPdfToObjects.md)
+
 ### 使われていないスタイルとスウォッチを削除
 
 現在のドキュメントで使われていないスタイル（段落・文字・オブジェクト・表・セル）、親ページ、空ページ、スウォッチ、合成フォントを削除します。削除する前に一覧で確認でき、残したい項目はチェックを外せます。

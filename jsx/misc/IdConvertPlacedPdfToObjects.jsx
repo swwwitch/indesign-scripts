@@ -1,0 +1,4572 @@
+#target indesign
+
+/*
+SCRIPTMETA-BEGIN
+Script-ID=com.swwwitch.indesign.IdConvertPlacedPdfToObjects
+Meta-Default-language=ja
+Name=配置した PDF をオブジェクトに変換
+Name[en]=Convert a Placed PDF to Objects
+Author=Masahiro Takano (@swwwitch)
+Target-App=InDesign
+Version=1.0.0
+Release-Date=2026-12-12
+Tags=misc,その他
+X-com.swwwitch-Script-Name=IdConvertPlacedPdfToObjects
+X-com.swwwitch-Updated=2026-12-12
+X-com.swwwitch-README-JA=https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdConvertPlacedPdfToObjects.md
+X-com.swwwitch-README-EN=https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdConvertPlacedPdfToObjects.md
+X-com.swwwitch-Source-URL=https://github.com/swwwitch/indesign-scripts/blob/main/jsx/misc/IdConvertPlacedPdfToObjects.jsx
+Description-BEGIN
+[ja]
+リンク配置した PDF の1ページを、Illustrator で読み込んで、InDesign のパス・画像・編集できるテキストに置き換えます。位置と見た目は配置したときと同じにします。
+[en]
+Reads one page of a linked PDF in Illustrator and rebuilds it in InDesign as paths, images and editable text, keeping the placed position and appearance.
+Description-END
+SCRIPTMETA-END
+*/
+
+/*
+### 注意 / Notes
+- Illustrator が必要です（InDesign と同じ世代を優先して使います）。文字化けの読み直しは macOS だけです
+- 不透明度・効果（ドロップシャドウなど）・不透明マスク、配置フレームの回転・シアーは再現しません
+- Illustrator is required. Re-reading garbled text works on macOS only
+- Opacity, effects, opacity masks and the rotation or shear of the placed frame are not reproduced
+*/
+
+// =========================================
+// 基本情報 / Basic info
+// =========================================
+// スクリプト情報（再利用パーツ） / Script info (reusable)
+/* 基本情報は先頭の SCRIPTMETA が元。実行時に読んで SCRIPT_* に入れる（値は SCRIPTMETA を書き換え、helpers/sync-scriptmeta.py で同期）。
+   再配布で SCRIPTMETA が削られても動くように、コードで読む項目の写しを SCRIPT_META_COPY に持つ
+   The basic info lives in the SCRIPTMETA block at the top; it is read into SCRIPT_* at run time.
+   SCRIPT_META_COPY keeps a copy of the fields the code reads, so the script still works when SCRIPTMETA is removed */
+
+/**
+ * このスクリプトの先頭にある SCRIPTMETA の項目（Description の手前まで）を読む
+ * @returns {Object} 項目名 → 値（同じ項目は最初の値）。ファイルが読めなければ空のオブジェクト
+ */
+function readScriptMeta() {
+    var metaFields = {};
+    var scriptFile = new File($.fileName);
+    scriptFile.encoding = "UTF-8";
+    if (!scriptFile.exists || !scriptFile.open("r")) return metaFields;
+    /* 境界の文字列は分けて書く（コードの中に境界があると SCRIPTMETA を読むアプリが誤読するため）
+       Marker strings are split so apps that scan for SCRIPTMETA do not find them in the code */
+    var blockBegin = "SCRIPTMETA" + "-BEGIN";
+    var blockEnd = "SCRIPTMETA" + "-END";
+    var descriptionBegin = "Description" + "-BEGIN";
+    var isInBlock = false;
+    for (var lineCount = 0; lineCount < 200 && !scriptFile.eof; lineCount++) {
+        var metaLine = scriptFile.readln().replace(/\r$/, "");
+        if (metaLine === blockBegin) {
+            isInBlock = true;
+        } else if (isInBlock) {
+            if (metaLine === blockEnd || metaLine === descriptionBegin) break;
+            var separatorIndex = metaLine.indexOf("=");
+            var fieldKey = metaLine.substring(0, separatorIndex);
+            if (separatorIndex > 0 && !metaFields.hasOwnProperty(fieldKey)) metaFields[fieldKey] = metaLine.substring(separatorIndex + 1);
+        }
+    }
+    scriptFile.close();
+    return metaFields;
+}
+
+var SCRIPT_META = readScriptMeta();
+
+/* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
+   A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
+var SCRIPT_META_COPY = {
+    "Version": "1.0.0",
+    "Author": "Masahiro Takano (@swwwitch)",
+    "Release-Date": "2026-12-12",
+    "Name": "配置した PDF をオブジェクトに変換",
+    "X-com.swwwitch-Script-Name": "IdConvertPlacedPdfToObjects",
+    "X-com.swwwitch-Updated": "2026-12-12",
+    "X-com.swwwitch-README-JA": "https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdConvertPlacedPdfToObjects.md",
+    "X-com.swwwitch-README-EN": "https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdConvertPlacedPdfToObjects.md",
+    "X-com.swwwitch-Source-URL": "https://github.com/swwwitch/indesign-scripts/blob/main/jsx/misc/IdConvertPlacedPdfToObjects.jsx"
+};
+
+/**
+ * SCRIPTMETA の項目の値を返す。SCRIPTMETA に無ければ（削られた・読めないとき）写しの値
+ * @param {string} fieldKey - 項目名（"Version"、"X-com.swwwitch-Updated" など）
+ * @returns {string} 値。どちらにも無ければ空文字
+ */
+function getScriptMetaValue(fieldKey) {
+    if (SCRIPT_META.hasOwnProperty(fieldKey)) return SCRIPT_META[fieldKey];
+    return SCRIPT_META_COPY.hasOwnProperty(fieldKey) ? SCRIPT_META_COPY[fieldKey] : "";
+}
+
+/* SCRIPTMETA にも写しにも無いときは、スクリプト名だけファイル名から補う / fall back to the file name */
+var SCRIPT_NAME           = getScriptMetaValue("X-com.swwwitch-Script-Name") || decodeURI(new File($.fileName).name).replace(/\.[^.]+$/, ""); /* スクリプト名 / script name */
+var SCRIPT_VERSION        = getScriptMetaValue("Version") ? "v" + getScriptMetaValue("Version") : ""; /* バージョン / version */
+var SCRIPT_AUTHOR         = getScriptMetaValue("Author");                       /* 作者 / author */
+var SCRIPT_RELEASED       = getScriptMetaValue("Release-Date");                 /* 最初のリリース日 / first release date */
+var SCRIPT_UPDATED        = getScriptMetaValue("X-com.swwwitch-Updated");       /* 更新日 / last updated */
+var SCRIPT_DESCRIPTION_JA = getScriptMetaValue("Name");                         /* README の見出し / README title (Japanese) */
+var SCRIPT_README_JA      = getScriptMetaValue("X-com.swwwitch-README-JA");     /* README（日本語） */
+var SCRIPT_README_EN      = getScriptMetaValue("X-com.swwwitch-README-EN");     /* README (English) */
+var SCRIPT_ARTICLE_URL    = getScriptMetaValue("X-com.swwwitch-Article-URL");   /* 紹介記事 / article URL */
+var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    /* 最新版のソース / latest source */
+// スクリプト情報（再利用パーツ）ここまで / End of the reusable script info
+
+// Released under the MIT license
+// http://opensource.org/licenses/mit-license.php
+
+(function () {
+
+    // =========================================
+    // 基本設定 / Settings
+    // =========================================
+
+    /* ダイアログボックスの初期値 / Default options of the dialog box */
+    var DEFAULT_OPTIONS = {
+        rasterizeGradients: false, /* 線形・円形グラデーションもラスタライズ / also rasterize linear and radial gradients */
+        resolution: 300,           /* ppi */
+        mergeText: true,           /* 分かれたテキストを結合 / merge split text */
+        horizontalGap: 2,          /* 文字サイズの倍数 / multiple of the font size */
+        verticalGap: 1.5,          /* 行送りの倍数 / multiple of the leading */
+        gapHandling: "space",      /* "space"（スペースを入れる）/ "close"（詰める） */
+        groupResult: true,         /* グループ化 / group the result */
+        originalFrame: "hide"      /* "keep" / "hide" / "remove" */
+    };
+
+    var RESOLUTION_MIN = 36;
+    var RESOLUTION_MAX = 2400;
+    var GAP_MAX = 20;                        /* 結合の間隔の上限（倍数）/ upper limit of the merge gaps */
+    var ILLUSTRATOR_TIMEOUT_SECONDS = 600;   /* Illustrator を待つ上限 / how long to wait for Illustrator */
+    var ILLUSTRATOR_LAUNCH_SECONDS = 180;    /* 起動を待つ上限 / how long to wait for Illustrator to launch */
+    var POLL_INTERVAL_MS = 250;
+    var ORIGINAL_LAYER_NAME = "元データ_PdfToIndd"; /* 元のフレームを移すレイヤー（名前は固定）/ fixed name of the hidden layer */
+    var CONTENT_FIT_TOLERANCE = 2;           /* 配置ボックスと中身の範囲の差の許容（pt）/ pt */
+    var LARGE_OFFSET_LIMIT = 120;            /* これ以上ずれていたら位置を補正しない（pt）/ pt */
+    var SAME_SIZE_TOLERANCE = 0.5;           /* 配置ボックスとトリミングを同じとみなす差（pt）/ pt */
+    var OVERFLOW_MAX_STEPS = 40;             /* あふれを解消するために広げる回数の上限 / max widening steps */
+    var MIN_MITER_LIMIT = 1;
+    var MAX_MITER_LIMIT = 500;
+
+    /* 康煕部首（U+2F00〜U+2FD5）に対応する通常の漢字 / Unified ideographs for the Kangxi radicals U+2F00-U+2FD5 */
+    var KANGXI_RADICAL_FIRST = 0x2F00;
+    var KANGXI_RADICAL_LAST = 0x2FD5;
+    var KANGXI_UNIFIED_IDEOGRAPHS = "一丨丶丿乙亅二亠人儿入八冂冖冫几凵刀力勹匕匚匸十卜卩厂厶又口囗土士夂夊夕大女子宀寸小尢尸屮山巛工己巾干幺广廴廾弋弓彐彡彳心戈戶手支攴文斗斤方无日曰月木欠止歹殳毋比毛氏气水火爪父爻爿片牙牛犬玄玉瓜瓦甘生用田疋疒癶白皮皿目矛矢石示禸禾穴立竹米糸缶网羊羽老而耒耳聿肉臣自至臼舌舛舟艮色艸虍虫血行衣襾見角言谷豆豕豸貝赤走足身車辛辰辵邑酉釆里金長門阜隶隹雨靑非面革韋韭音頁風飛食首香馬骨高髟鬥鬯鬲鬼魚鳥鹵鹿麥麻黃黍黑黹黽鼎鼓鼠鼻齊齒龍龜龠";
+
+    /* Illustrator の描画モード → InDesign の描画モード / Blend modes from Illustrator to InDesign */
+    var BLEND_MODE_NAMES = {
+        NORMAL: "NORMAL", MULTIPLY: "MULTIPLY", SCREEN: "SCREEN", OVERLAY: "OVERLAY",
+        SOFTLIGHT: "SOFT_LIGHT", HARDLIGHT: "HARD_LIGHT", COLORDODGE: "COLOR_DODGE", COLORBURN: "COLOR_BURN",
+        DARKEN: "DARKEN", LIGHTEN: "LIGHTEN", DIFFERENCE: "DIFFERENCE", EXCLUSION: "EXCLUSION",
+        HUE: "HUE", SATURATIONBLEND: "SATURATION", COLORBLEND: "COLOR", LUMINOSITY: "LUMINOSITY"
+    };
+
+    /* Illustrator の段落の揃え → InDesign / Paragraph alignment from Illustrator to InDesign */
+    var JUSTIFICATION_NAMES = {
+        LEFT: "LEFT_ALIGN", CENTER: "CENTER_ALIGN", RIGHT: "RIGHT_ALIGN",
+        FULLJUSTIFYLASTLINELEFT: "LEFT_JUSTIFIED", FULLJUSTIFYLASTLINECENTER: "CENTER_JUSTIFIED",
+        FULLJUSTIFYLASTLINERIGHT: "RIGHT_JUSTIFIED", FULLJUSTIFY: "FULLY_JUSTIFIED"
+    };
+
+    // =========================================
+    // レイアウト / Layout
+    // =========================================
+    // UIレイアウト（再利用パーツ） / UI layout (reusable)
+
+    /* ウィンドウ・パネルの余白と間隔 / Window & panel margins and spacing */
+    var WINDOW_MARGINS = 16;                 /* ウィンドウ外周の余白 / window margin */
+    var WINDOW_SPACING = 12;                 /* ウィンドウ内の要素間隔 / window spacing */
+    var PANEL_MARGINS  = [16, 20, 16, 12];   /* パネル余白 [左,上,右,下] / panel margins */
+    var PANEL_SPACING  = 12;                 /* パネル内の要素間隔 / panel spacing */
+    var COLUMN_SPACING = 12;                 /* 2カラムの間隔 / gap between columns */
+    var TAB_MARGINS    = [15, 20, 5, 10];    /* タブ余白 [左,上,右,下] / tab margins */
+
+    /**
+     * ウィンドウの共通設定
+     * @param {Window} targetWindow - 対象のウィンドウ
+     * @param {number} [spacing] - 要素間隔（省略時は WINDOW_SPACING）
+     * @returns {void}
+     */
+    function setupWindow(targetWindow, spacing) {
+        targetWindow.orientation = "column";
+        targetWindow.alignChildren = "fill";
+        targetWindow.margins = WINDOW_MARGINS;
+        targetWindow.spacing = (typeof spacing === "number") ? spacing : WINDOW_SPACING;
+    }
+
+    /**
+     * パネルの共通設定（子は幅いっぱい。ボタンは alignment = "left" で広げない）
+     * @param {Panel} targetPanel - 対象のパネル
+     * @param {number} [spacing] - 要素間隔（省略時は PANEL_SPACING）
+     * @returns {void}
+     */
+    function setupPanel(targetPanel, spacing) {
+        targetPanel.orientation = "column";
+        targetPanel.alignChildren = ["fill", "top"];
+        targetPanel.alignment = "fill";
+        targetPanel.margins = PANEL_MARGINS;
+        targetPanel.spacing = (typeof spacing === "number") ? spacing : PANEL_SPACING;
+    }
+
+    /**
+     * タブの共通設定
+     * @param {Tab} targetTab - 対象のタブ
+     * @param {number} [spacing] - 要素間隔（省略時は変えない）
+     * @returns {void}
+     */
+    function setupTab(targetTab, spacing) {
+        targetTab.orientation = "column";
+        targetTab.alignChildren = "fill";
+        targetTab.margins = TAB_MARGINS;
+        if (typeof spacing === "number") targetTab.spacing = spacing;
+    }
+
+    /**
+     * 横並びの行グループの共通設定（ボタン列など）。
+     * alignment と alignChildren を対で指定し、中のボタンが横に伸びたり天地がずれたりしないようにする
+     * @param {Group} rowGroup - 対象のグループ
+     * @param {string|string[]} [rowAlignment] - 横方向の alignment（省略時は "left"）。配列ならそのまま使う
+     * @param {number} [spacing] - 要素間隔（省略時は PANEL_SPACING）
+     * @returns {void}
+     */
+    function setupRow(rowGroup, rowAlignment, spacing) {
+        rowGroup.orientation = "row";
+        rowGroup.alignment = (rowAlignment instanceof Array) ? rowAlignment : [rowAlignment || "left", "center"];
+        rowGroup.alignChildren = ["left", "center"];
+        rowGroup.spacing = (typeof spacing === "number") ? spacing : PANEL_SPACING;
+    }
+
+    /**
+     * ボタンの高さを指定した px だけ詰める（レイアウトが決まったあとに呼ぶ）
+     * @param {Button} targetButton - 対象のボタン
+     * @param {number} trimPixels - 詰める量（px）
+     * @returns {void}
+     */
+    function trimButtonHeight(targetButton, trimPixels) {
+        /* レイアウト前は size が無い / size is not set until the layout runs */
+        if (!targetButton.size) return;
+        targetButton.size = [targetButton.size.width, targetButton.size.height - trimPixels];
+    }
+
+    // UIレイアウト（再利用パーツ）ここまで / End of the reusable UI layout
+
+    var ROW_LABEL_WIDTH = 96;      /* 行の項目名の幅（px）/ width of the row labels */
+    var NUMBER_FIELD_CHARACTERS = 5;
+    var REPORT_SIZE = [540, 380];  /* 結果の欄の大きさ / size of the result field */
+
+    // =========================================
+    // ローカライズ / Localization
+    // =========================================
+    // ローカライズ（再利用パーツ） / Localization (reusable)
+
+    /**
+     * UI の言語を返す（"ja" で始まるロケールは日本語、それ以外は英語）
+     * @returns {string} "ja" または "en"
+     */
+    function getCurrentLang() {
+        return (String($.locale || "").indexOf("ja") === 0) ? "ja" : "en";
+    }
+
+    var uiLang = getCurrentLang();
+
+    /**
+     * LABELS から今の UI 言語の文言を取り出す。
+     * @param {string|Object} labelRef - "dialog.title" のようなパス、または { ja, en }
+     * @param {Object|Array} [placeholderValues] - { name: 値 } なら {name} を、[値, …] なら %1, %2 … を差し込む
+     * @returns {string} 文言。パスが見つからなければパスの文字列、{ ja, en } が無ければ空文字
+     */
+    function getLabel(labelRef, placeholderValues) {
+        var labelEntry = labelRef;
+        if (typeof labelRef === "string") {
+            var labelPathKeys = labelRef.split(".");
+            labelEntry = LABELS;
+            for (var i = 0; i < labelPathKeys.length && labelEntry != null; i++) {
+                labelEntry = labelEntry[labelPathKeys[i]];
+            }
+        }
+        var labelString;
+        if (typeof labelEntry === "string") labelString = labelEntry;
+        else if (labelEntry != null && labelEntry[uiLang] != null) labelString = labelEntry[uiLang];
+        else if (labelEntry != null && labelEntry.en != null) labelString = labelEntry.en;
+        else return (typeof labelRef === "string") ? labelRef : "";
+        return fillLabelPlaceholders(String(labelString), placeholderValues);
+    }
+
+    /**
+     * 項目名の文言の末尾にコロンを付ける（日本語は半角スペース＋半角コロン「 :」、英語は「:」。Illustrator の線パネルなどの項目名に合わせる）
+     * @param {string|Object} labelRef - getLabel と同じ
+     * @param {Object|Array} [placeholderValues] - getLabel と同じ
+     * @returns {string} コロン付きの文言
+     */
+    function labelText(labelRef, placeholderValues) {
+        return getLabel(labelRef, placeholderValues) + (uiLang === "ja" ? " :" : ":");
+    }
+
+    /**
+     * 「項目名 : 値」の1行を返す（日本語は「件数 : 5」、英語は「Count: 5」。どちらもコロンのあとに空白を入れる）
+     * @param {string|Object} labelRef - getLabel と同じ
+     * @param {string|number} value - コロンのあとに続ける値
+     * @returns {string} 項目名と値をつないだ文字列
+     */
+    function labelValueText(labelRef, value) {
+        return labelText(labelRef) + " " + value;
+    }
+
+    /**
+     * 文言の {name} や %1 に値を差し込む
+     * @param {string} labelString - 文言
+     * @param {Object|Array} [placeholderValues] - { name: 値 } または [値, …]
+     * @returns {string} 差し込んだ文言
+     */
+    function fillLabelPlaceholders(labelString, placeholderValues) {
+        if (placeholderValues == null) return labelString;
+        if (placeholderValues instanceof Array) {
+            /* 大きい番号から置き換え、%1 が %10 の一部を置き換えないようにする / Replace from the highest index so %1 does not eat into %10 */
+            for (var i = placeholderValues.length; i >= 1; i--) {
+                labelString = labelString.split("%" + i).join(String(placeholderValues[i - 1]));
+            }
+            return labelString;
+        }
+        for (var placeholderKey in placeholderValues) {
+            if (!placeholderValues.hasOwnProperty(placeholderKey)) continue;
+            labelString = labelString.split("{" + placeholderKey + "}").join(String(placeholderValues[placeholderKey]));
+        }
+        return labelString;
+    }
+
+    // ローカライズ（再利用パーツ）ここまで / End of the reusable localization
+
+    var LABELS = {
+        dialog: {
+            title: { ja: "配置した PDF をオブジェクトに変換", en: "Convert Placed PDF to Objects" },
+            resultTitle: { ja: "変換の結果", en: "Conversion Result" },
+            progressTitle: { ja: "PDF を変換しています", en: "Converting the PDF" }
+        },
+        fieldLabel: {
+            target: { ja: "対象", en: "Target" },
+            resolution: { ja: "解像度", en: "Resolution" },
+            horizontalGap: { ja: "横の間隔", en: "Horizontal gap" },
+            verticalGap: { ja: "縦の間隔", en: "Vertical gap" },
+            gapHandling: { ja: "間隔の扱い", en: "Gaps" },
+            originalFrame: { ja: "元のフレーム", en: "Original frame" }
+        },
+        text: {
+            targetValue: { ja: "{name}（{page} ページ）", en: "{name} (page {page})" },
+            ppi: { ja: "ppi", en: "ppi" },
+            timesFontSize: { ja: "× 文字サイズ", en: "× font size" },
+            timesLeading: { ja: "× 行送り", en: "× leading" }
+        },
+        panel: {
+            rasterize: { ja: "ラスタライズ", en: "Rasterize" },
+            text: { ja: "テキスト", en: "Text" },
+            afterConversion: { ja: "変換後", en: "After Conversion" }
+        },
+        checkbox: {
+            rasterizeGradients: { ja: "線形・円形グラデーションもラスタライズ", en: "Also rasterize linear and radial gradients" },
+            mergeText: { ja: "分かれたテキストを結合", en: "Merge split text" },
+            groupResult: { ja: "グループ化", en: "Group" }
+        },
+        radio: {
+            insertSpaces: { ja: "スペースを入れる", en: "Insert spaces" },
+            closeGaps: { ja: "詰める", en: "Close up" },
+            keepOriginal: { ja: "残す", en: "Keep" },
+            hideOriginal: { ja: "非表示のレイヤーに移す", en: "Move to a hidden layer" },
+            removeOriginal: { ja: "削除", en: "Delete" }
+        },
+        tooltip: {
+            rasterizeGradients: {
+                ja: "オフなら、線形・円形グラデーションはグラデーションスウォッチで再現します。パターンやフリーグラデーションなどは、常に画像にします",
+                en: "When off, linear and radial gradients are rebuilt with gradient swatches. Patterns, freeform gradients and the like always become images"
+            },
+            resolution: { ja: "画像にするものと、PDF の中の画像を書き出す解像度", en: "Resolution for rasterized objects and for the images exported from the PDF" },
+            horizontalGap: { ja: "同じ行で、この間隔（文字サイズの倍数）以下のテキストを1行につなぎます", en: "Joins text on the same line when the gap is at most this many times the font size" },
+            verticalGap: { ja: "縦に並んだ行で、この間隔（行送りの倍数）以下のものを1つの段落にまとめます", en: "Joins stacked lines into one paragraph when the gap is at most this many times the leading" },
+            insertSpaces: { ja: "つないだテキストの間隔の大きさに応じてスペースを入れます", en: "Inserts spaces matching the size of each gap" },
+            closeGaps: { ja: "つないだテキストの間隔を詰めます", en: "Joins the text without spaces" },
+            hideOriginal: { ja: "「{name}」レイヤー（なければ作ります）に移して隠します", en: "Moves the frame to the hidden layer \"{name}\" (created when missing)" }
+        },
+        button: {
+            cancel: { ja: "キャンセル", en: "Cancel" },
+            convert: { ja: "変換", en: "Convert" },
+            ok: { ja: "OK", en: "OK" }
+        },
+        alert: {
+            noDocument: { ja: "ドキュメントが開かれていません。", en: "No document is open." },
+            selectOne: { ja: "PDF を配置したフレームを1つ選択してください。", en: "Select one frame that holds a placed PDF." },
+            noGraphic: { ja: "選択したフレームに画像がありません。", en: "The selected frame holds no graphic." },
+            notLinked: { ja: "PDF が埋め込まれています。リンクで配置した PDF を選択してください。", en: "The PDF is embedded. Select a PDF placed as a link." },
+            notPdf: { ja: "配置しているファイルが PDF ではありません（{name}）。", en: "The placed file is not a PDF ({name})." },
+            missingLink: { ja: "リンクが切れています（{name}）。リンクを更新してから実行してください。", en: "The link is missing ({name}). Relink it and try again." },
+            notOnPage: { ja: "フレームがページの上にありません。", en: "The frame is not on a page." },
+            invalidResolution: { ja: "解像度は {min}〜{max} ppi の数値にしてください。", en: "Enter a resolution from {min} to {max} ppi." },
+            invalidGap: { ja: "間隔は 0 より大きく {max} 以下の数値にしてください。", en: "Enter a gap greater than 0 and up to {max}." },
+            illustratorNotFound: { ja: "Illustrator が見つかりません。", en: "Illustrator was not found." },
+            illustratorLaunchFailed: { ja: "Illustrator を起動できませんでした。", en: "Illustrator could not be launched." },
+            illustratorTimeout: { ja: "Illustrator の処理が {seconds} 秒以内に終わりませんでした。", en: "Illustrator did not finish within {seconds} seconds." },
+            illustratorFailed: { ja: "Illustrator で PDF を読めませんでした。\n{message}", en: "Illustrator could not read the PDF.\n{message}" },
+            alreadyOpen: { ja: "Illustrator で同じ PDF が開かれています。閉じてから実行してください。", en: "The same PDF is open in Illustrator. Close it and try again." },
+            nothingFound: { ja: "変換できるオブジェクトがありませんでした。", en: "Nothing could be converted." }
+        },
+        progress: {
+            waiting: { ja: "Illustrator で PDF を読んでいます... {seconds} 秒", en: "Reading the PDF in Illustrator... {seconds} s" },
+            launching: { ja: "Illustrator を起動しています... {seconds} 秒", en: "Launching Illustrator... {seconds} s" },
+            rereading: { ja: "文字を読み直しています...", en: "Re-reading the text..." },
+            preparing: { ja: "テキストをまとめています...", en: "Arranging the text..." },
+            rebuilding: { ja: "再構築しています... {current} / {total}", en: "Rebuilding... {current} / {total}" },
+            finishing: { ja: "仕上げています...", en: "Finishing..." }
+        },
+        report: {
+            heading: { ja: "{name}（{page} ページ）", en: "{name} (page {page})" },
+            created: { ja: "作ったもの", en: "Created" },
+            paths: { ja: "パス", en: "Paths" },
+            images: { ja: "画像", en: "Images" },
+            texts: { ja: "テキスト", en: "Text frames" },
+            rasterized: { ja: "うち画像にしたもの", en: "Rasterized objects (included in images)" },
+            merged: { ja: "テキストの結合 : {from} 個のフレーム → {to} 個", en: "Text merged: {from} frames → {to}" },
+            notCreated: { ja: "作らなかったもの", en: "Not created" },
+            emptyPaths: { ja: "塗りも線もないパス", en: "Paths without fill or stroke" },
+            fillNoneTexts: { ja: "塗りのないテキスト（重ね描き）", en: "Text without fill (overprinted copies)" },
+            hiddenItems: { ja: "非表示のオブジェクト", en: "Hidden objects" },
+            overflow: { ja: "あふれを解消できなかったテキスト", en: "Text frames still overflowing" },
+            errors: { ja: "再構築できなかったもの", en: "Objects that failed" },
+            firstError: { ja: "最初のエラー", en: "First error" },
+            missingFonts: { ja: "見つからないフォント", en: "Missing fonts" },
+            notices: { ja: "お知らせ", en: "Notes" },
+            checklist: { ja: "確かめてほしい点", en: "Please check" },
+            positionExact: { ja: "位置 : トリミング（CropBox）に合わせました。", en: "Position: matched to the crop box." },
+            positionContent: { ja: "位置 : 配置ボックスが中身の範囲とほぼ同じなので、中身の範囲に合わせました。", en: "Position: the placed box matches the content bounds, so the content bounds were used." },
+            positionCenter: { ja: "位置 : 配置ボックスの大きさがトリミングと異なるので、中央に合わせました。", en: "Position: the placed box differs from the crop box, so the content was centered." },
+            positionNone: { ja: "位置 : 配置ボックスとトリミングの差が大きい（{size} pt）ので、補正していません。位置を確かめてください。", en: "Position: the placed box differs from the crop box by {size} pt, so no correction was made. Check the position." },
+            reread: { ja: "文字化けしたテキストを PDFKit で読み直しました : {count} 個", en: "Garbled text re-read with PDFKit: {count}" },
+            rereadFailed: { ja: "読み直せなかったテキスト : {count} 個（文字が化けたままの可能性があります）", en: "Text that could not be re-read: {count} (may still be garbled)" },
+            garbledWindows: { ja: "文字が化けているテキストがあるようです（{count} 個）。Windows では読み直せません。", en: "Some text looks garbled ({count}). It cannot be re-read on Windows." },
+            kangxi: { ja: "康煕部首を通常の漢字に置き換えました : {count} 文字", en: "Kangxi radicals replaced with regular kanji: {count}" },
+            spotToProcess: { ja: "ドキュメントにないスポットカラーをプロセスカラーにしました : {names}", en: "Spot colors not in the document became process colors: {names}" },
+            imageFolder: { ja: "画像の保存先 : {path}", en: "Images saved in: {path}" },
+            originalHidden: { ja: "元のフレームを「{name}」レイヤーに移して隠しました。", en: "The original frame was moved to the hidden layer \"{name}\"." },
+            originalRemoved: { ja: "元のフレームを削除しました。", en: "The original frame was deleted." },
+            checkPosition: { ja: "文字の位置・改行・行送りが元と同じか", en: "Text position, line breaks and leading match the original" },
+            checkFonts: { ja: "見つからないフォントを置き換えたか", en: "Missing fonts have been replaced" },
+            checkImages: { ja: "画像にしたもの（パターン・グラデーションなど）の解像度と見た目", en: "Resolution and look of the rasterized objects" },
+            checkEffects: { ja: "不透明度・効果・不透明マスクは再現していないので、元と見比べる", en: "Opacity, effects and opacity masks are not reproduced; compare with the original" },
+            checkColors: { ja: "カラーとスウォッチ（画像は RGB の PNG になっています）", en: "Colors and swatches (images are RGB PNG files)" }
+        }
+    };
+
+    // ボタン行（再利用パーツ） / Button row (reusable)
+
+    var BUTTON_ROW_TOP_MARGIN = 5; /* ボタン行の上の余白 / top margin of the button row */
+    var BUTTON_ROW_BOTTOM_MARGIN = 14; /* ボタン行の下の余白。ダイアログの下余白と合わせて約30px（Illustrator 標準のダイアログに合わせる） / bottom margin; with the dialog margin about 30px, like Illustrator's own dialogs */
+    var BUTTON_ROW_SPACING = 10;   /* ボタンどうしの間隔 / spacing between buttons */
+    var BUTTON_ROW_CENTER_MAX_WIDTH = 240; /* 右のボタンだけの行を中央に置く、ダイアログの内側の最大幅（px、左右の余白を除く）。広いダイアログは右揃え / max inner dialog width (px, margins excluded) that centers a right-only row; wider dialogs keep it right-aligned */
+
+    /**
+     * ダイアログ下部のボタン行を作る。
+     * 通常は「左のグループ・伸びるスペーサー・右のグループ」、centered なら行そのものを左右中央に置く
+     * @param {Window|Group|Panel} parent - 行を足す先（ふつうはダイアログ）
+     * @param {Object} [rowOptions] - { centered: true } で左右中央に並べる
+     * @returns {{rowGroup: Group, leftGroup: Group|null, rightGroup: Group|null}} 行と左右のグループ（centered のときは左右が null）
+     */
+    function addButtonRow(parent, rowOptions) {
+        var isCentered = !!(rowOptions && rowOptions.centered);
+        var btnRowGroup = parent.add("group");
+        btnRowGroup.orientation = "row";
+        btnRowGroup.margins = [0, BUTTON_ROW_TOP_MARGIN, 0, BUTTON_ROW_BOTTOM_MARGIN];
+        btnRowGroup.spacing = BUTTON_ROW_SPACING;
+
+        if (isCentered) {
+            btnRowGroup.alignment = ["center", "bottom"];
+            btnRowGroup.alignChildren = ["center", "center"];
+            return { rowGroup: btnRowGroup, leftGroup: null, rightGroup: null };
+        }
+
+        btnRowGroup.alignment = ["fill", "bottom"];
+
+        var btnLeftGroup = btnRowGroup.add("group");
+        btnLeftGroup.alignChildren = ["left", "center"];
+        btnLeftGroup.spacing = BUTTON_ROW_SPACING;
+
+        /* 余りの幅を吸って、右のグループを右端に寄せる / Absorbs the extra width so the right group sits at the right edge */
+        var spacer = btnRowGroup.add("group");
+        spacer.alignment = ["fill", "fill"];
+        spacer.minimumSize.width = 0;
+
+        var btnRightGroup = btnRowGroup.add("group");
+        btnRightGroup.alignChildren = ["right", "center"];
+        btnRightGroup.spacing = BUTTON_ROW_SPACING;
+
+        return { rowGroup: btnRowGroup, leftGroup: btnLeftGroup, rightGroup: btnRightGroup };
+    }
+
+    /**
+     * 左のグループにボタンが無い（右のボタンだけの）行を、ダイアログの幅に合わせて揃える。
+     * 内側の幅（左右の余白を除く）が BUTTON_ROW_CENTER_MAX_WIDTH 以下なら左右中央、それより広ければ右揃えのまま。
+     * 幅はレイアウトが決まるまで分からないので、ダイアログを表示した時点（show イベント）で判定する。
+     * ボタンをすべて足したあと、show() の前に呼ぶ。centered で作った行や、左にボタンがある行はそのまま
+     * @param {{rowGroup: Group, leftGroup: Group|null, rightGroup: Group|null}} buttonRow - addButtonRow() の戻り値
+     * @returns {void}
+     */
+    function alignRightOnlyButtonRow(buttonRow) {
+        if (!buttonRow.leftGroup || buttonRow.leftGroup.children.length > 0) return;
+        var dialogWindow = buttonRow.rowGroup.window;
+        dialogWindow.addEventListener("show", function () {
+            if (!buttonRow.leftGroup) return;
+            var btnRowGroup = buttonRow.rowGroup;
+            /* 行の幅＝ダイアログの内側の幅（左右の余白を除く）/ The row spans the dialog's inner width (margins excluded) */
+            if (!btnRowGroup.size || btnRowGroup.size.width > BUTTON_ROW_CENTER_MAX_WIDTH) return;
+            /* 左のグループとスペーサーを外し、右のグループだけを中央に置く / Drop the left group and the spacer so only the right group remains, centered */
+            btnRowGroup.remove(buttonRow.leftGroup);
+            btnRowGroup.remove(btnRowGroup.children[0]); /* 左のグループを外すと先頭はスペーサー / the spacer is first once the left group is gone */
+            btnRowGroup.alignment = ["center", "bottom"];
+            btnRowGroup.alignChildren = ["center", "center"];
+            buttonRow.leftGroup = null;
+            dialogWindow.layout.layout(true);
+        });
+    }
+
+    // ボタン行（再利用パーツ）ここまで / End of the reusable button row
+
+    // UI の明暗（再利用パーツ） / UI theme (reusable)
+
+    /**
+     * UI がダークテーマかどうかを判定する（Illustrator は uiBrightness、InDesign は uiBrightnessPreference）
+     * @returns {boolean} ダークなら true。取得できない環境では false（明るいUI扱い）
+     */
+    function isDarkUI() {
+        try {
+            if (app.preferences && app.preferences.getRealPreference) {
+                return app.preferences.getRealPreference("uiBrightness") <= 0.5; /* Illustrator */
+            }
+            return app.generalPreferences.uiBrightnessPreference <= 0.5; /* InDesign */
+        } catch (e) {
+            return false;
+        }
+    }
+
+    // UI の明暗（再利用パーツ）ここまで / End of the reusable UI theme
+
+    // バージョン表示（再利用パーツ） / Version footer (reusable)
+
+    var VERSION_FOOTER_TOP_MARGIN = 4;    /* バージョンの行の上に足す余白（px。ウィンドウの間隔に足す）/ extra space above the version row, added to the window spacing */
+    var VERSION_FOOTER_BOTTOM_MARGIN = 8; /* バージョンの行の下の余白（px。ウィンドウの下余白をこの値にする）/ space below the version row (replaces the window's bottom margin) */
+    var VERSION_FOOTER_PIXEL_SIZE = 1;    /* ドット1つの大きさ（px）/ size of one dot (px) */
+    var VERSION_FOOTER_LETTER_GAP = 1;    /* 字の間（ドット）/ gap between glyphs (dots) */
+    var VERSION_FOOTER_BRAND = "DTP Transit"; /* 右下に出す名前（字形にある文字だけ）/ name shown at the bottom right (glyph characters only) */
+    var VERSION_FOOTER_COLOR = isDarkUI() ? [0.45, 0.45, 0.45, 1] : [0.62, 0.62, 0.62, 1]; /* 文字の色（ディム表示に近い灰色）/ text color, a gray close to the dimmed look */
+
+    /* 字形：Sigi 7px Regular（Rasmus Andersson、CC0。https://github.com/rsms/sigi-pixel-font）の大文字・数字・「. - _ +」・空白を
+       9 行のドット（# が点。上7行が大文字の高さ、下2行は小文字の下に出る部分）に写したもの。Sigi に小文字が無いので、a〜z は同じ大きさで描き足した。I は l と見分けるよう上下に横棒を足した
+       / Glyphs: uppercase, digits, ". - _ +" and space from Sigi 7px Regular by Rasmus Andersson (CC0, https://github.com/rsms/sigi-pixel-font),
+         nine rows each ("#" is a dot; seven rows of cap height plus two for descenders). Sigi has no lowercase, so a-z were drawn to match. I has top and bottom bars to tell it from l */
+    var VERSION_FOOTER_GLYPH_HEIGHT = 9;  /* 字の高さ（ドット。下2行は g・j・p・q・y の下に出る部分）/ glyph height (dots), including two descender rows */
+    var VERSION_FOOTER_GLYPHS = {
+        "A": [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#", ".....", "....."],
+        "B": ["####.", "#...#", "#...#", "####.", "#...#", "#...#", "####.", ".....", "....."],
+        "C": [".###.", "#...#", "#....", "#....", "#....", "#...#", ".###.", ".....", "....."],
+        "D": ["####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####.", ".....", "....."],
+        "E": ["#####", "#....", "#....", "####.", "#....", "#....", "#####", ".....", "....."],
+        "F": ["#####", "#....", "#....", "####.", "#....", "#....", "#....", ".....", "....."],
+        "G": [".###.", "#...#", "#....", "#..##", "#...#", "#...#", ".###.", ".....", "....."],
+        "H": ["#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#", ".....", "....."],
+        "I": ["###", ".#.", ".#.", ".#.", ".#.", ".#.", "###", "...", "..."],
+        "J": ["....#", "....#", "....#", "....#", "....#", "#...#", ".###.", ".....", "....."],
+        "K": ["#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#", ".....", "....."],
+        "L": ["#...", "#...", "#...", "#...", "#...", "#...", "####", "....", "...."],
+        "M": ["#...#", "##.##", "#.#.#", "#...#", "#...#", "#...#", "#...#", ".....", "....."],
+        "N": ["#...#", "#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#", ".....", "....."],
+        "O": [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###.", ".....", "....."],
+        "P": ["####.", "#...#", "#...#", "####.", "#....", "#....", "#....", ".....", "....."],
+        "Q": [".###.", "#...#", "#...#", "#...#", "#...#", "#..##", ".####", ".....", "....."],
+        "R": ["####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#", ".....", "....."],
+        "S": [".###.", "#...#", "#....", ".###.", "....#", "#...#", ".###.", ".....", "....."],
+        "T": ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#..", ".....", "....."],
+        "U": ["#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###.", ".....", "....."],
+        "V": ["#...#", "#...#", "#...#", ".#.#.", ".#.#.", "..#..", "..#..", ".....", "....."],
+        "W": ["#..#..#", "#..#..#", "#..#..#", "#..#..#", "#..#..#", "#..#..#", ".##.##.", ".......", "......."],
+        "X": ["#...#", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "#...#", ".....", "....."],
+        "Y": ["#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#..", ".....", "....."],
+        "Z": ["#####", "....#", "...#.", "..#..", ".#...", "#....", "#####", ".....", "....."],
+        "a": ["....", "....", ".##.", "...#", ".###", "#..#", ".###", "....", "...."],
+        "b": ["#...", "#...", "###.", "#..#", "#..#", "#..#", "###.", "....", "...."],
+        "c": ["....", "....", ".###", "#...", "#...", "#...", ".###", "....", "...."],
+        "d": ["...#", "...#", ".###", "#..#", "#..#", "#..#", ".###", "....", "...."],
+        "e": ["....", "....", ".##.", "#..#", "####", "#...", ".###", "....", "...."],
+        "f": ["..#", ".#.", "###", ".#.", ".#.", ".#.", ".#.", "...", "..."],
+        "g": ["....", "....", ".###", "#..#", "#..#", "#..#", ".###", "...#", "###."],
+        "h": ["#...", "#...", "###.", "#..#", "#..#", "#..#", "#..#", "....", "...."],
+        "i": ["#", ".", "#", "#", "#", "#", "#", ".", "."],
+        "j": [".#", "..", ".#", ".#", ".#", ".#", ".#", ".#", "#."],
+        "k": ["#...", "#...", "#..#", "#.#.", "##..", "#.#.", "#..#", "....", "...."],
+        "l": ["#.", "#.", "#.", "#.", "#.", "#.", ".#", "..", ".."],
+        "m": [".....", ".....", "####.", "#.#.#", "#.#.#", "#.#.#", "#.#.#", ".....", "....."],
+        "n": ["....", "....", "###.", "#..#", "#..#", "#..#", "#..#", "....", "...."],
+        "o": ["....", "....", ".##.", "#..#", "#..#", "#..#", ".##.", "....", "...."],
+        "p": ["....", "....", "###.", "#..#", "#..#", "#..#", "###.", "#...", "#..."],
+        "q": ["....", "....", ".###", "#..#", "#..#", "#..#", ".###", "...#", "...#"],
+        "r": ["...", "...", "#.#", "##.", "#..", "#..", "#..", "...", "..."],
+        "s": ["....", "....", ".###", "#...", ".##.", "...#", "###.", "....", "...."],
+        "t": ["...", ".#.", "###", ".#.", ".#.", ".#.", ".##", "...", "..."],
+        "u": ["....", "....", "#..#", "#..#", "#..#", "#..#", ".###", "....", "...."],
+        "v": [".....", ".....", "#...#", "#...#", ".#.#.", ".#.#.", "..#..", ".....", "....."],
+        "w": [".....", ".....", "#...#", "#...#", "#.#.#", "#.#.#", ".#.#.", ".....", "....."],
+        "x": ["....", "....", "#..#", "#..#", ".##.", "#..#", "#..#", "....", "...."],
+        "y": ["....", "....", "#..#", "#..#", "#..#", "#..#", ".###", "...#", "###."],
+        "z": ["....", "....", "####", "...#", ".##.", "#...", "####", "....", "...."],
+        "0": [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###.", ".....", "....."],
+        "1": [".#.", "##.", ".#.", ".#.", ".#.", ".#.", "###", "...", "..."],
+        "2": [".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####", ".....", "....."],
+        "3": [".###.", "#...#", "....#", "..##.", "....#", "#...#", ".###.", ".....", "....."],
+        "4": ["...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#.", ".....", "....."],
+        "5": ["#####", "#....", "####.", "....#", "....#", "#...#", ".###.", ".....", "....."],
+        "6": [".###.", "#...#", "#....", "####.", "#...#", "#...#", ".###.", ".....", "....."],
+        "7": ["#####", "....#", "....#", "...#.", "...#.", "..#..", "..#..", ".....", "....."],
+        "8": [".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###.", ".....", "....."],
+        "9": [".###.", "#...#", "#...#", ".####", "....#", "#...#", ".###.", ".....", "....."],
+        ".": [".", ".", ".", ".", ".", ".", "#", ".", "."],
+        "-": ["...", "...", "...", "###", "...", "...", "...", "...", "..."],
+        "_": ["....", "....", "....", "....", "....", "....", "####", "....", "...."],
+        "+": [".....", "..#..", "..#..", "#####", "..#..", "..#..", ".....", ".....", "....."],
+        " ": ["...", "...", "...", "...", "...", "...", "...", "...", "..."]
+    };
+
+    /**
+     * ウィンドウの下端の左にスクリプト名とバージョン（SCRIPT_NAME・SCRIPT_VERSION）、右に VERSION_FOOTER_BRAND を小さく薄く入れる。部品をすべて足したあと、show() の直前に呼ぶ。
+     * 直前の行（ボタン行など）の下余白を 0 にし、ウィンドウの下余白を VERSION_FOOTER_BOTTOM_MARGIN にする。
+     * InDesign の ScriptUI は文字サイズの指定を無視するので、onDraw でドットを並べて描く（UITheme の isDarkUI() を使う）
+     * @param {Window} targetWindow - ダイアログまたはパレット（縦並び）
+     * @returns {Group|null} バージョンを描くグループ。すでに足してあれば null
+     */
+    function addVersionFooter(targetWindow) {
+        if (targetWindow.versionFooter) return null;
+
+        /* ボタン行の下余白（BUTTON_ROW_BOTTOM_MARGIN）は、この行が引き受ける / this row takes over the button row's bottom margin */
+        var lastChild = targetWindow.children[targetWindow.children.length - 1];
+        if (lastChild && lastChild.type === "group") {
+            var rowMargins = lastChild.margins;
+            lastChild.margins = [rowMargins[0], rowMargins[1], rowMargins[2], 0];
+        }
+        var windowMargins = targetWindow.margins;
+        targetWindow.margins = [windowMargins[0], windowMargins[1], windowMargins[2], VERSION_FOOTER_BOTTOM_MARGIN];
+
+        var footerGroup = targetWindow.add("group");
+        footerGroup.orientation = "row";
+        footerGroup.alignment = ["fill", "bottom"];
+        footerGroup.alignChildren = ["left", "center"];
+        footerGroup.margins = [0, VERSION_FOOTER_TOP_MARGIN, 0, 0];
+
+        /* 左は「スクリプト名 バージョン」。字形に無い文字（日本語など）を含む名前や、幅が足りないときはバージョンだけ。
+           左の欄は余りの幅まで伸ばし、ダイアログの幅はバージョンの分しか求めない（名前でダイアログを広げない）
+           / Left: "script name version", or just the version when the name has characters without glyphs (e.g. Japanese)
+             or does not fit. The left area takes the extra width and only asks for the version's width, so the name never widens the dialog */
+        var versionText = String(SCRIPT_VERSION);
+        var leftCandidates = [versionText];
+        if (typeof SCRIPT_NAME === "string" && hasVersionFooterGlyphs(SCRIPT_NAME)) leftCandidates.unshift(SCRIPT_NAME + " " + versionText);
+        var versionCanvas = addVersionFooterCanvas(footerGroup, leftCandidates);
+        versionCanvas.alignment = ["fill", "center"];
+        bindVersionInfoClick(versionCanvas); /* クリックで「このスクリプトについて」を開く / click opens About This Script */
+        var brandCanvas = addVersionFooterCanvas(footerGroup, [VERSION_FOOTER_BRAND]);
+        brandCanvas.alignment = ["right", "center"];
+        brandCanvas.maximumSize = brandCanvas.preferredSize;
+        targetWindow.versionFooter = footerGroup;
+        return versionCanvas;
+    }
+
+    /**
+     * 文字列のすべての文字に字形があるかを返す
+     * @param {string} dotText - 文字列
+     * @returns {boolean} すべてあれば true
+     */
+    function hasVersionFooterGlyphs(dotText) {
+        for (var i = 0; i < dotText.length; i++) {
+            if (!VERSION_FOOTER_GLYPHS.hasOwnProperty(dotText.charAt(i))) return false;
+        }
+        return dotText.length > 0;
+    }
+
+    /**
+     * ドットで文字列を描くグループを足す。候補のうち、欄の幅に収まる最初のものを描く
+     * @param {Group} parentGroup - 足す先
+     * @param {string[]} dotTexts - 描く文字列の候補（長い順。いちばん短いものの幅を欄の幅として求める）
+     * @returns {Group} 描くグループ
+     */
+    function addVersionFooterCanvas(parentGroup, dotTexts) {
+        var dotCanvas = parentGroup.add("group");
+        var shortestText = dotTexts[dotTexts.length - 1];
+        dotCanvas.preferredSize = [measureVersionFooterDots(shortestText) * VERSION_FOOTER_PIXEL_SIZE, VERSION_FOOTER_GLYPH_HEIGHT * VERSION_FOOTER_PIXEL_SIZE];
+        dotCanvas.helpTip = dotTexts[0];
+        dotCanvas.onDraw = function () {
+            var availableWidth = this.size ? this.size.width : 0;
+            var drawText = shortestText;
+            for (var i = 0; i < dotTexts.length; i++) {
+                if (measureVersionFooterDots(dotTexts[i]) * VERSION_FOOTER_PIXEL_SIZE <= availableWidth) {
+                    drawText = dotTexts[i];
+                    break;
+                }
+            }
+            drawVersionFooterDots(this.graphics, drawText);
+        };
+        return dotCanvas;
+    }
+
+    /**
+     * 文字列の幅をドットの数で返す（字形に無い文字は数えない）
+     * @param {string} versionText - 文字列
+     * @returns {number} 幅（ドット）
+     */
+    function measureVersionFooterDots(versionText) {
+        var dotCount = 0;
+        for (var i = 0; i < versionText.length; i++) {
+            var glyphRows = VERSION_FOOTER_GLYPHS[versionText.charAt(i)];
+            if (!glyphRows) continue;
+            if (dotCount > 0) dotCount += VERSION_FOOTER_LETTER_GAP;
+            dotCount += glyphRows[0].length;
+        }
+        return dotCount;
+    }
+
+    /**
+     * 文字列をドットで描く。横に続くドットは1つの四角にまとめて塗る
+     * @param {ScriptUIGraphics} canvasGraphics - 描く先の graphics
+     * @param {string} versionText - 文字列
+     * @returns {void}
+     */
+    function drawVersionFooterDots(canvasGraphics, versionText) {
+        var footerBrush = canvasGraphics.newBrush(canvasGraphics.BrushType.SOLID_COLOR, VERSION_FOOTER_COLOR);
+        var dotSize = VERSION_FOOTER_PIXEL_SIZE;
+        var cursorDots = 0;
+        canvasGraphics.newPath();
+        for (var i = 0; i < versionText.length; i++) {
+            var glyphRows = VERSION_FOOTER_GLYPHS[versionText.charAt(i)];
+            if (!glyphRows) continue;
+            if (cursorDots > 0) cursorDots += VERSION_FOOTER_LETTER_GAP;
+            for (var row = 0; row < glyphRows.length; row++) {
+                var rowText = glyphRows[row];
+                var runStart = -1;
+                for (var col = 0; col <= rowText.length; col++) {
+                    var isDot = col < rowText.length && rowText.charAt(col) === "#";
+                    if (isDot && runStart < 0) runStart = col;
+                    if (!isDot && runStart >= 0) {
+                        canvasGraphics.rectPath((cursorDots + runStart) * dotSize, row * dotSize, (col - runStart) * dotSize, dotSize);
+                        runStart = -1;
+                    }
+                }
+            }
+            cursorDots += glyphRows[0].length;
+        }
+        canvasGraphics.fillPath(footerBrush);
+    }
+
+    // -----------------------------------------
+    // このスクリプトについて / About this script
+    // -----------------------------------------
+    /* 左下のスクリプト名・バージョンをクリックすると開く。SCRIPTMETA から読んだ SCRIPT_*（スクリプト情報の部品）を読み、
+       この部品だけで動くよう、文言（VERSION_INFO_LABELS）とレイアウトの値も部品の中に持つ
+       Opened by clicking the name and version at the bottom left. Reads the SCRIPT_* basic info,
+       and keeps its own labels and layout values so the part works on its own */
+
+    var VERSION_INFO_LANG = (String($.locale || "").indexOf("ja") === 0) ? "ja" : "en"; /* 文言の言語 / label language */
+    var VERSION_INFO_IS_INDESIGN = (String(app.name).indexOf("InDesign") >= 0);         /* InDesign で動いているか / running in InDesign */
+    /* 実行中のスクリプトのファイル。ボタンを押すころには $.fileName が別のものを指すことがあるので、読み込んだ時点で控える
+       The running script file, captured at load time; $.fileName may point elsewhere by the time the button is clicked */
+    var VERSION_INFO_SCRIPT_FILE = new File($.fileName);
+    var VERSION_INFO_REVEAL_APP_PATH = "/Applications/RevealInFinder.app";   /* Finder で選択表示する補助アプリ / helper app that reveals a file in the Finder */
+    var VERSION_INFO_REVEAL_PATH_FILE = "/tmp/illustrator_reveal_path.txt";  /* 補助アプリが読むパス（アプリの旧名のまま。変えると読めない）/ path the helper reads (keeps the app's old name) */
+    var VERSION_INFO_FILE_VIEWER_APP_PATH = "/Applications/OpenInFileViewer.app";   /* Path Finder が起動中なら Path Finder、そうでなければ Finder で選択表示する補助アプリ / helper app that reveals a file in Path Finder when it is running, otherwise in the Finder */
+    var VERSION_INFO_FILE_VIEWER_PATH_FILE = "/tmp/open_in_file_viewer_path.txt"; /* OpenInFileViewer.app が読むパス / path the helper reads */
+
+    var VERSION_INFO_WINDOW_MARGINS = 16;               /* ウィンドウの余白 / window margin */
+    var VERSION_INFO_WINDOW_SPACING = 12;               /* ウィンドウ内の間隔 / window spacing */
+    var VERSION_INFO_PANEL_MARGINS = [16, 20, 16, 12];  /* パネルの余白 [左,上,右,下] / panel margins */
+    var VERSION_INFO_ROW_SPACING = 6;                   /* 項目名と値の間隔 / gap between a label and its value */
+    var VERSION_INFO_BUTTON_SPACING = 10;               /* ボタンどうしの間隔 / gap between buttons */
+    var VERSION_INFO_BUTTON_ROW_MARGINS = [0, 5, 0, 14]; /* ボタン行の余白（Illustrator 標準のダイアログに合わせる）/ button row margins */
+    var VERSION_INFO_COPY_BUTTON_SIZE = 22;             /* コピーボタンの一辺 / copy button size */
+    /* コピーボタンの配色。∧∨（ステップボタン）と同じく、背景に重ねる半透明 / Copy button colors, translucent overlays like the stepper */
+    var VERSION_INFO_COPY_FILL_COLOR    = isDarkUI() ? [0, 0, 0, 0.10] : [1, 1, 1, 0.50]; /* 地 / background */
+    var VERSION_INFO_COPY_FRAME_COLOR   = isDarkUI() ? [1, 1, 1, 0.12] : [0, 0, 0, 0.15]; /* 枠線 / frame */
+    var VERSION_INFO_COPY_PRESSED_COLOR = isDarkUI() ? [1, 1, 1, 0.12] : [0, 0, 0, 0.13]; /* 押下中 / pressed */
+    var VERSION_INFO_COPY_ICON_COLOR    = isDarkUI() ? [1, 1, 1, 0.85] : [0, 0, 0, 0.70]; /* アイコン / icon */
+
+    var VERSION_INFO_LABELS = {
+        dialog: {
+            title: { ja: "このスクリプトについて", en: "About This Script" }
+        },
+        panel: {
+            generalInfo: { ja: "基本情報", en: "General" },
+            links: { ja: "リンク", en: "Links" }
+        },
+        fieldLabel: {
+            scriptName: { ja: "スクリプト名", en: "Script Name" },
+            scriptFeature: { ja: "機能", en: "Feature" },
+            scriptVersion: { ja: "バージョン", en: "Version" }
+        },
+        button: {
+            openReadme: { ja: "README", en: "README" },
+            openSourceCode: { ja: "ソースコード", en: "Source Code" },
+            openArticle: { ja: "記事（note）", en: "Article (note)" },
+            revealInFinder: { ja: "Finder に表示", en: "Show in Finder" },
+            revealInExplorer: { ja: "エクスプローラーに表示", en: "Show in Explorer" },
+            close: { ja: "閉じる", en: "Close" }
+        },
+        tooltip: {
+            versionInfo: { ja: "クリックで、このスクリプトについての情報を表示", en: "Click for info about this script" },
+            copyScriptName: { ja: "スクリプト名をコピー", en: "Copy Script Name" }
+        },
+        alert: {
+            copyFailed: { ja: "スクリプト名をコピーできませんでした。", en: "Could not copy the script name." }
+        }
+    };
+
+    /**
+     * VERSION_INFO_LABELS の文言を今の言語で返す
+     * @param {Object} labelEntry - { ja, en }
+     * @returns {string} 文言
+     */
+    function getVersionInfoLabel(labelEntry) {
+        return labelEntry[VERSION_INFO_LANG] || labelEntry.en;
+    }
+
+    /**
+     * SCRIPT_* の値を返す（変数が無い・文字列でなければ空文字）。typeof で読むので、未定義でも例外にならない
+     * @param {string} variableKey - "name" / "version" / "feature" / "readme" / "source" / "article"
+     * @returns {string} 値
+     */
+    function getVersionInfoValue(variableKey) {
+        var infoValue;
+        if (variableKey === "name") infoValue = (typeof SCRIPT_NAME !== "undefined") ? SCRIPT_NAME : "";
+        else if (variableKey === "version") infoValue = (typeof SCRIPT_VERSION !== "undefined") ? SCRIPT_VERSION : "";
+        else if (variableKey === "feature") infoValue = (typeof SCRIPT_DESCRIPTION_JA !== "undefined") ? SCRIPT_DESCRIPTION_JA : "";
+        else if (variableKey === "readme") {
+            if (VERSION_INFO_LANG === "ja") infoValue = (typeof SCRIPT_README_JA !== "undefined") ? SCRIPT_README_JA : "";
+            else infoValue = (typeof SCRIPT_README_EN !== "undefined") ? SCRIPT_README_EN : "";
+        }
+        else if (variableKey === "source") infoValue = (typeof SCRIPT_SOURCE_URL !== "undefined") ? SCRIPT_SOURCE_URL : "";
+        else if (variableKey === "article") infoValue = (typeof SCRIPT_ARTICLE_URL !== "undefined") ? SCRIPT_ARTICLE_URL : "";
+        return (infoValue === undefined || infoValue === null) ? "" : String(infoValue);
+    }
+
+    /**
+     * 左下のスクリプト名・バージョンをクリックしたら、「このスクリプトについて」のダイアログを開くようにする
+     * @param {Group} versionCanvas - addVersionFooterCanvas() で作った左の欄
+     * @returns {void}
+     */
+    function bindVersionInfoClick(versionCanvas) {
+        versionCanvas.helpTip = getVersionInfoLabel(VERSION_INFO_LABELS.tooltip.versionInfo);
+        /* mousedown で開くと、離したときのイベントが閉じたあとの欄に届くので mouseup で開く
+           Open on mouseup so the release does not land on the footer after the dialog closes */
+        versionCanvas.addEventListener("mouseup", function () {
+            showVersionInfoDialog(versionCanvas.window.type === "palette");
+        });
+    }
+
+    /**
+     * 「このスクリプトについて」のダイアログを開く。スクリプト名（コピーボタン付き）・機能・バージョンの［基本情報］パネル、
+     * README・ソースコード・記事を開く［リンク］パネル、［Finder に表示］［閉じる］を並べる
+     * @param {boolean} isFromPalette - 常駐パレットから開いたなら true（Illustrator のコピーを BridgeTalk 経由にする）
+     * @returns {void}
+     */
+    function showVersionInfoDialog(isFromPalette) {
+        var infoDialog = new Window("dialog", getVersionInfoLabel(VERSION_INFO_LABELS.dialog.title));
+        infoDialog.orientation = "column";
+        infoDialog.alignChildren = "fill";
+        infoDialog.margins = VERSION_INFO_WINDOW_MARGINS;
+        infoDialog.spacing = VERSION_INFO_WINDOW_SPACING;
+
+        var infoPanel = addVersionInfoPanel(infoDialog, VERSION_INFO_LABELS.panel.generalInfo);
+        /* コピーボタンはスクリプト名だけ / Only the script name gets a copy button */
+        addVersionInfoRow(infoPanel, VERSION_INFO_LABELS.fieldLabel.scriptName, getVersionInfoValue("name"), isFromPalette);
+        /* 機能は README の見出しで日本語だけなので、日本語の画面だけに出す / The feature is the Japanese README title, shown only in the Japanese UI */
+        if (VERSION_INFO_LANG === "ja" && getVersionInfoValue("feature") !== "") {
+            addVersionInfoRow(infoPanel, VERSION_INFO_LABELS.fieldLabel.scriptFeature, getVersionInfoValue("feature"), null);
+        }
+        addVersionInfoRow(infoPanel, VERSION_INFO_LABELS.fieldLabel.scriptVersion, getVersionInfoValue("version"), null);
+        alignVersionInfoLabels(infoPanel);
+
+        /* URL が無いボタンはディム表示にして、並びはスクリプトごとに変えない / Dim buttons without a URL; keep the same buttons everywhere */
+        var linksPanel = addVersionInfoPanel(infoDialog, VERSION_INFO_LABELS.panel.links);
+        var linkButtonRow = linksPanel.add("group");
+        linkButtonRow.orientation = "row";
+        linkButtonRow.alignment = ["left", "center"];
+        linkButtonRow.alignChildren = ["left", "center"];
+        linkButtonRow.spacing = VERSION_INFO_BUTTON_SPACING;
+        addVersionInfoLinkButton(infoDialog, linkButtonRow, VERSION_INFO_LABELS.button.openReadme, getVersionInfoValue("readme"));
+        addVersionInfoLinkButton(infoDialog, linkButtonRow, VERSION_INFO_LABELS.button.openSourceCode, getVersionInfoValue("source"));
+        addVersionInfoLinkButton(infoDialog, linkButtonRow, VERSION_INFO_LABELS.button.openArticle, getVersionInfoValue("article"));
+
+        /* ボタン行：左に［Finder に表示］、右に［閉じる］ / Button row: Show in Finder at the left, Close at the right */
+        var buttonRow = infoDialog.add("group");
+        buttonRow.orientation = "row";
+        buttonRow.alignment = ["fill", "bottom"];
+        buttonRow.alignChildren = ["left", "center"];
+        buttonRow.margins = VERSION_INFO_BUTTON_ROW_MARGINS;
+        buttonRow.spacing = VERSION_INFO_BUTTON_SPACING;
+        var revealLabel = (File.fs === "Windows") ? VERSION_INFO_LABELS.button.revealInExplorer : VERSION_INFO_LABELS.button.revealInFinder;
+        var revealButton = buttonRow.add("button", undefined, getVersionInfoLabel(revealLabel));
+        if (VERSION_INFO_SCRIPT_FILE.exists) {
+            revealButton.helpTip = VERSION_INFO_SCRIPT_FILE.fsName;
+            revealButton.onClick = function () {
+                revealVersionInfoScriptFile(VERSION_INFO_SCRIPT_FILE);
+                infoDialog.close();
+            };
+        } else {
+            revealButton.enabled = false;
+        }
+        /* 余りの幅を吸って、［閉じる］を右端に寄せる / Absorbs the extra width so Close sits at the right edge */
+        var buttonSpacer = buttonRow.add("group");
+        buttonSpacer.alignment = ["fill", "fill"];
+        buttonSpacer.minimumSize.width = 0;
+        var closeButton = buttonRow.add("button", undefined, getVersionInfoLabel(VERSION_INFO_LABELS.button.close), { name: "ok" });
+        closeButton.alignment = ["right", "center"];
+        /* return でも esc でも閉じる / Close with both Return and Esc */
+        infoDialog.defaultElement = closeButton;
+        infoDialog.cancelElement = closeButton;
+        infoDialog.onShow = function () {
+            pinVersionInfoCopyButton(infoPanel);
+        };
+        infoDialog.show();
+    }
+
+    /**
+     * 「このスクリプトについて」のダイアログにパネルを足す
+     * @param {Window} infoDialog - 足す先のダイアログ
+     * @param {Object} titleEntry - パネル名の文言 { ja, en }
+     * @returns {Panel} パネル
+     */
+    function addVersionInfoPanel(infoDialog, titleEntry) {
+        var infoPanel = infoDialog.add("panel", undefined, getVersionInfoLabel(titleEntry));
+        infoPanel.orientation = "column";
+        infoPanel.alignChildren = ["fill", "top"];
+        infoPanel.alignment = "fill";
+        infoPanel.margins = VERSION_INFO_PANEL_MARGINS;
+        infoPanel.spacing = VERSION_INFO_WINDOW_SPACING;
+        return infoPanel;
+    }
+
+    /**
+     * ［基本情報］パネルに「項目名 : 値」の1行を足す（値は見せるだけなので statictext）
+     * @param {Panel} infoPanel - 足す先のパネル
+     * @param {Object} labelEntry - 項目名の文言 { ja, en }
+     * @param {string} valueText - 表示する値
+     * @param {boolean|null} copyFromPalette - 値の右にコピーボタンを置くなら true / false（常駐パレットから開いたか）、置かないなら null
+     * @returns {StaticText} 値の statictext
+     */
+    function addVersionInfoRow(infoPanel, labelEntry, valueText, copyFromPalette) {
+        var infoRow = infoPanel.add("group");
+        infoRow.orientation = "row";
+        infoRow.alignment = ["fill", "center"];
+        infoRow.alignChildren = ["left", "center"];
+        infoRow.spacing = VERSION_INFO_ROW_SPACING;
+        /* 項目名のコロンは日本語が「 :」、英語が「:」 / Colon: " :" in Japanese, ":" in English */
+        var rowLabel = infoRow.add("statictext", undefined, getVersionInfoLabel(labelEntry) + (VERSION_INFO_LANG === "ja" ? " :" : ":"));
+        rowLabel.justify = "right";
+        var valueLabel = infoRow.add("statictext", undefined, valueText);
+        if (copyFromPalette === null) return valueLabel;
+        /* statictext の fill では伸びないことがあるので、伸びるスペーサーでコピーボタンをパネルの右端に寄せる
+           A stretching spacer (statictext fill is unreliable) pushes the copy button to the panel's right edge */
+        var copySpacer = infoRow.add("group");
+        copySpacer.alignment = ["fill", "fill"];
+        copySpacer.minimumSize.width = 0;
+        infoRow.copyButton = addVersionInfoCopyButton(infoRow, valueLabel, copyFromPalette);
+        return valueLabel;
+    }
+
+    /**
+     * コピーボタンを［基本情報］パネルの右端に置き直す（表示時、レイアウトが決まったあとに呼ぶ）。
+     * 行の fill・スペーサーだけでは、項目の値が短い行がパネルの幅まで伸びないことがあるので、行の幅とボタンの位置を直接入れる
+     * @param {Panel} infoPanel - ［基本情報］パネル
+     * @returns {void}
+     */
+    function pinVersionInfoCopyButton(infoPanel) {
+        var innerWidth = infoPanel.size.width - VERSION_INFO_PANEL_MARGINS[0] - VERSION_INFO_PANEL_MARGINS[2];
+        for (var i = 0; i < infoPanel.children.length; i++) {
+            var infoRow = infoPanel.children[i];
+            if (!infoRow.copyButton || !infoRow.size || infoRow.size.width >= innerWidth) continue;
+            infoRow.size = [innerWidth, infoRow.size.height];
+            infoRow.copyButton.location = [innerWidth - infoRow.copyButton.size.width, infoRow.copyButton.location[1]];
+        }
+    }
+
+    /**
+     * ［基本情報］パネルの項目名を、いちばん長いものの幅にそろえる
+     * @param {Panel} infoPanel - 対象のパネル
+     * @returns {void}
+     */
+    function alignVersionInfoLabels(infoPanel) {
+        var rowLabels = [];
+        var labelWidth = 0;
+        for (var i = 0; i < infoPanel.children.length; i++) {
+            var rowLabel = infoPanel.children[i].children[0]; /* 行の先頭は項目名 / each row starts with its label */
+            rowLabels.push(rowLabel);
+            labelWidth = Math.max(labelWidth, rowLabel.graphics.measureString(rowLabel.text)[0]);
+        }
+        for (var j = 0; j < rowLabels.length; j++) {
+            rowLabels[j].preferredSize.width = Math.ceil(labelWidth) + 2;
+        }
+    }
+
+    /**
+     * URL を開くボタンを足す。URL が無ければディム表示にする。開いたらダイアログは閉じる
+     * @param {Window} infoDialog - ボタンを置くダイアログ
+     * @param {Group} buttonGroup - 足す先のグループ
+     * @param {Object} labelEntry - ボタンの文言 { ja, en }
+     * @param {string} targetUrl - 開く URL（空ならディム表示）
+     * @returns {void}
+     */
+    function addVersionInfoLinkButton(infoDialog, buttonGroup, labelEntry, targetUrl) {
+        var linkButton = buttonGroup.add("button", undefined, getVersionInfoLabel(labelEntry));
+        if (!targetUrl) {
+            linkButton.enabled = false;
+            return;
+        }
+        linkButton.helpTip = targetUrl;
+        linkButton.onClick = function () {
+            openVersionInfoUrl(targetUrl);
+            infoDialog.close();
+        };
+    }
+
+    /**
+     * 値をクリップボードへコピーするアイコンのボタンを足す。コピーしたらアイコンをチェックマークに変え、ポインタが外れたら戻す
+     * @param {Group} infoRow - 足す先の行
+     * @param {StaticText} valueLabel - コピーする値の statictext
+     * @param {boolean} isFromPalette - 常駐パレットから開いたなら true
+     * @returns {Group} ボタンとして使う group
+     */
+    function addVersionInfoCopyButton(infoRow, valueLabel, isFromPalette) {
+        var buttonSize = VERSION_INFO_COPY_BUTTON_SIZE;
+        var copyButton = infoRow.add("group");
+        copyButton.preferredSize = [buttonSize, buttonSize];
+        copyButton.minimumSize = [buttonSize, buttonSize];
+        copyButton.maximumSize = [buttonSize, buttonSize];
+        copyButton.helpTip = getVersionInfoLabel(VERSION_INFO_LABELS.tooltip.copyScriptName);
+        copyButton.isPressed = false;
+        copyButton.isCopied = false;
+
+        copyButton.onDraw = function () {
+            var buttonGraphics = copyButton.graphics;
+            var fillColor = copyButton.isPressed ? VERSION_INFO_COPY_PRESSED_COLOR : VERSION_INFO_COPY_FILL_COLOR;
+            buttonGraphics.newPath();
+            buttonGraphics.rectPath(0, 0, buttonSize, buttonSize);
+            buttonGraphics.fillPath(buttonGraphics.newBrush(buttonGraphics.BrushType.SOLID_COLOR, fillColor));
+            buttonGraphics.newPath();
+            buttonGraphics.rectPath(0.5, 0.5, buttonSize - 1, buttonSize - 1);
+            buttonGraphics.strokePath(buttonGraphics.newPen(buttonGraphics.PenType.SOLID_COLOR, VERSION_INFO_COPY_FRAME_COLOR, 1));
+            if (copyButton.isCopied) drawVersionInfoCheckIcon(buttonGraphics, buttonSize);
+            else drawVersionInfoCopyIcon(buttonGraphics, buttonSize);
+        };
+
+        /**
+         * 状態を変えて描き直す（group には notify() が無いので隠して再表示する）
+         * @param {boolean} isPressed - 押下中なら true
+         * @param {boolean} isCopied - コピー済みなら true
+         * @returns {void}
+         */
+        function repaint(isPressed, isCopied) {
+            if (copyButton.isPressed === isPressed && copyButton.isCopied === isCopied) return;
+            copyButton.isPressed = isPressed;
+            copyButton.isCopied = isCopied;
+            copyButton.hide();
+            copyButton.show();
+        }
+        copyButton.addEventListener("mousedown", function () { repaint(true, false); });
+        copyButton.addEventListener("mouseup", function () {
+            if (!copyButton.isPressed) return;
+            var hasCopied = copyVersionInfoText(valueLabel.text, isFromPalette);
+            repaint(false, hasCopied);
+            if (!hasCopied) alert(getVersionInfoLabel(VERSION_INFO_LABELS.alert.copyFailed));
+        });
+        /* 押したまま外へ出たとき・コピーのあと離れたときは元の見た目に戻す / Reset when the pointer leaves */
+        copyButton.addEventListener("mouseout", function () { repaint(false, false); });
+        return copyButton;
+    }
+
+    /**
+     * コピーのアイコン（後ろの四角に前の四角を重ねた形）を描く
+     * @param {ScriptUIGraphics} buttonGraphics - 描画先
+     * @param {number} buttonSize - ボタンの一辺
+     * @returns {void}
+     */
+    function drawVersionInfoCopyIcon(buttonGraphics, buttonSize) {
+        var iconPen = buttonGraphics.newPen(buttonGraphics.PenType.SOLID_COLOR, VERSION_INFO_COPY_ICON_COLOR, 1);
+        var sheetSize = 9;
+        var offset = 3;
+        var frontLeft = Math.round((buttonSize - sheetSize - offset) / 2) + offset + 0.5;
+        var frontTop = Math.round((buttonSize - sheetSize - offset) / 2) + offset + 0.5;
+        var backLeft = frontLeft - offset;
+        var backTop = frontTop - offset;
+        /* 後ろの四角は、前の四角に隠れる部分を描かない（上と左の辺だけ）/ Draw only the visible top and left of the back sheet */
+        buttonGraphics.newPath();
+        buttonGraphics.moveTo(frontLeft, backTop + sheetSize);
+        buttonGraphics.lineTo(backLeft, backTop + sheetSize);
+        buttonGraphics.lineTo(backLeft, backTop);
+        buttonGraphics.lineTo(backLeft + sheetSize, backTop);
+        buttonGraphics.lineTo(backLeft + sheetSize, frontTop);
+        buttonGraphics.strokePath(iconPen);
+        buttonGraphics.newPath();
+        buttonGraphics.rectPath(frontLeft, frontTop, sheetSize, sheetSize);
+        buttonGraphics.strokePath(iconPen);
+    }
+
+    /**
+     * コピーしたあとのチェックマークを描く
+     * @param {ScriptUIGraphics} buttonGraphics - 描画先
+     * @param {number} buttonSize - ボタンの一辺
+     * @returns {void}
+     */
+    function drawVersionInfoCheckIcon(buttonGraphics, buttonSize) {
+        var center = buttonSize / 2;
+        buttonGraphics.newPath();
+        buttonGraphics.moveTo(center - 4.5, center);
+        buttonGraphics.lineTo(center - 1.5, center + 3);
+        buttonGraphics.lineTo(center + 4.5, center - 3.5);
+        buttonGraphics.strokePath(buttonGraphics.newPen(buttonGraphics.PenType.SOLID_COLOR, VERSION_INFO_COPY_ICON_COLOR, 1.5));
+    }
+
+    /**
+     * 文字列をクリップボードにコピーする。
+     * InDesign は AppleScript（Windows は VBScript）の doScript で書き込む。
+     * Illustrator は文字列を直接送る API が無いので、一時レイヤーのテキストフレームを選んでコピーする（プレーンテキストも入る）。
+     * Illustrator の常駐パレットからは DOM に触れないので、同じ処理を BridgeTalk でメインエンジンに渡す
+     * @param {string} copyText - コピーする文字列
+     * @param {boolean} isFromPalette - 常駐パレットから開いたなら true
+     * @returns {boolean} コピーの操作まで進めたら true
+     */
+    function copyVersionInfoText(copyText, isFromPalette) {
+        try {
+            if (VERSION_INFO_IS_INDESIGN) {
+                if (File.fs === "Windows") {
+                    app.doScript('CreateObject("htmlfile").parentWindow.clipboardData.setData "text", "' + copyText.replace(/"/g, '""') + '"', ScriptLanguage.VISUAL_BASIC);
+                } else {
+                    app.doScript('set the clipboard to "' + copyText.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"', ScriptLanguage.APPLESCRIPT_LANGUAGE);
+                }
+                return true;
+            }
+            var copyScript = buildVersionInfoCopyScript(copyText);
+            if (!isFromPalette) return eval(copyScript) === true;
+            var copyMessage = new BridgeTalk();
+            copyMessage.target = BridgeTalk.appSpecifier; /* 複数バージョンを起動していても、今のバージョンに送る / the running version, even with several installed */
+            copyMessage.body = copyScript;
+            copyMessage.send();
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    /**
+     * Illustrator でコピーする処理を文字列で組み立てる（BridgeTalk でも送れるよう、関数の toString() は使わない）。
+     * 一時レイヤーにテキストフレームを作り、フレームを選んでメニューコマンドでコピーして、レイヤーごと消す。
+     * 文字として選択（textRange.select()）してコピーすると「オブジェクトをコピーできません」の警告が出るので使わない。
+     * 選択と作業レイヤーは元に戻す。ドキュメントが無ければ一時ドキュメントを作って閉じる
+     * @param {string} copyText - コピーする文字列
+     * @returns {string} 実行すると true / false を返すスクリプト
+     */
+    function buildVersionInfoCopyScript(copyText) {
+        return [
+            "(function (copyText) {",
+            "    var usingTempDoc = (app.documents.length === 0);",
+            "    var targetDoc = usingTempDoc ? app.documents.add() : app.activeDocument;",
+            "    var savedSelection = (!usingTempDoc && targetDoc.selection instanceof Array) ? targetDoc.selection : [];",
+            "    var savedActiveLayer = usingTempDoc ? null : targetDoc.activeLayer;",
+            "    var tempLayer = null;",
+            "    var hasCopied = false;",
+            "    try {",
+            "        tempLayer = targetDoc.layers.add();",
+            "        var tempFrame = tempLayer.textFrames.add();",
+            "        tempFrame.contents = copyText;",
+            "        app.redraw();",
+            "        app.executeMenuCommand('deselectall');",
+            "        tempFrame.selected = true;",
+            "        app.redraw();",
+            "        app.executeMenuCommand('copy');",
+            "        app.redraw();",
+            "        hasCopied = true;",
+            "    } catch (e) { }",
+            "    if (tempLayer) { try { tempLayer.remove(); } catch (e) { } }",
+            "    if (usingTempDoc) { targetDoc.close(SaveOptions.DONOTSAVECHANGES); return hasCopied; }",
+            "    try { targetDoc.activeLayer = savedActiveLayer; } catch (e) { }",
+            "    targetDoc.selection = null;",
+            "    for (var i = 0; i < savedSelection.length; i++) { try { savedSelection[i].selected = true; } catch (e) { } }",
+            "    app.redraw();",
+            "    return hasCopied;",
+            "})(" + quoteVersionInfoString(copyText) + ");"
+        ].join(" "); /* 行コメントを含まないので1行につなぐ（BridgeTalk の転送で改行が化けない）/ joined on one line; there are no line comments */
+    }
+
+    /**
+     * 文字列を、スクリプトに埋め込める二重引用符のリテラルにする
+     * @param {string} sourceText - 文字列
+     * @returns {string} "…" の形のリテラル
+     */
+    function quoteVersionInfoString(sourceText) {
+        return '"' + String(sourceText).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r/g, "\\r").replace(/\n/g, "\\n") + '"';
+    }
+
+    /**
+     * ファイルを選択した状態で表示する。OpenInFileViewer.app があれば Path Finder が起動中なら Path Finder、そうでなければ Finder で表示し、
+     * 無ければ RevealInFinder.app で Finder に表示する。どちらも無いときは入っているフォルダーを開く
+     * @param {File} scriptFile - 表示するファイル
+     * @returns {void}
+     */
+    function revealVersionInfoScriptFile(scriptFile) {
+        if (launchVersionInfoHelperApp(VERSION_INFO_FILE_VIEWER_APP_PATH, VERSION_INFO_FILE_VIEWER_PATH_FILE, scriptFile.fsName)) return;
+        if (launchVersionInfoHelperApp(VERSION_INFO_REVEAL_APP_PATH, VERSION_INFO_REVEAL_PATH_FILE, scriptFile.fsName)) return;
+        /* アプリが無い・起動できないときは、何も起きないままにせずフォルダーを開く / Otherwise open the enclosing folder */
+        scriptFile.parent.execute();
+    }
+
+    /**
+     * 補助アプリが読む一時ファイルにパスを書き出してから、アプリを起動する
+     * @param {string} appPath - 補助アプリ（.app）のパス
+     * @param {string} pathFilePath - アプリが読む一時ファイルのパス
+     * @param {string} targetPath - 表示するファイルの絶対パス
+     * @returns {boolean} 起動できたら true。Mac 以外・アプリが無い・起動できないときは false
+     */
+    function launchVersionInfoHelperApp(appPath, pathFilePath, targetPath) {
+        /* .app は実体がフォルダーなので File.exists が false になる環境がある。Folder でも確かめる / An .app is a folder, so check with Folder too */
+        if (File.fs !== "Macintosh" || !(new Folder(appPath).exists || new File(appPath).exists)) return false;
+        return writeVersionInfoRevealPath(pathFilePath, targetPath) && new File(appPath).execute();
+    }
+
+    /**
+     * 補助アプリに渡すパスを一時ファイルへ書き出す（UTF-8、改行なし）
+     * @param {string} pathFilePath - 一時ファイルのパス
+     * @param {string} targetPath - 絶対パス
+     * @returns {boolean} 書き出せたら true
+     */
+    function writeVersionInfoRevealPath(pathFilePath, targetPath) {
+        var pathFile = new File(pathFilePath);
+        pathFile.encoding = "UTF-8";
+        pathFile.lineFeed = "Unix";
+        if (!pathFile.open("w")) return false;
+        var hasWritten = pathFile.write(targetPath);
+        pathFile.close();
+        return hasWritten;
+    }
+
+    /**
+     * URL を既定のブラウザーで開く（一時的なショートカットファイルを作って開く）
+     * @param {string} targetUrl - 開く URL
+     * @returns {void}
+     */
+    function openVersionInfoUrl(targetUrl) {
+        var isMac = (File.fs === "Macintosh");
+        var shortcutFile = new File(Folder.temp.fsName + "/VersionInfoLink" + (isMac ? ".webloc" : ".url"));
+        shortcutFile.encoding = "UTF-8";
+        shortcutFile.open("w");
+        if (isMac) {
+            var escapedUrl = targetUrl.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+            shortcutFile.write('<?xml version="1.0" encoding="UTF-8"?>\n'
+                + '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+                + '<plist version="1.0"><dict><key>URL</key><string>' + escapedUrl + '</string></dict></plist>\n');
+        } else {
+            shortcutFile.write("[InternetShortcut]\r\nURL=" + targetUrl + "\r\n");
+        }
+        shortcutFile.close();
+        shortcutFile.execute();
+    }
+
+    // バージョン表示（再利用パーツ）ここまで / End of the reusable version footer
+
+    // =========================================
+    // 実行 / Run
+    // =========================================
+
+    /**
+     * メインの処理：対象を確かめ、オプションを聞き、Illustrator で読み、InDesign で組み立てて結果を出す
+     * @returns {void}
+     */
+    function main() {
+        var target = findTargetGraphic();
+        if (!target) return;
+
+        var options = showOptionsDialog(target);
+        if (!options) return;
+
+        var report = createReport(target);
+        var progress = createProgressWindow();
+        var isFinished = false;
+        try {
+            var extraction = runIllustratorExtraction(target, options, progress, report);
+            if (!extraction) return;
+            var buildPlan = prepareBuildPlan(extraction, target, options, progress, report);
+            if (buildPlan.tasks.length === 0) {
+                notifyUser(getLabel("alert.nothingFound"));
+                return;
+            }
+            app.doScript(function () {
+                rebuildObjects(buildPlan, target, options, progress, report);
+            }, ScriptLanguage.JAVASCRIPT, undefined, UndoModes.ENTIRE_SCRIPT, getLabel("dialog.title"));
+            isFinished = true;
+        } finally {
+            progress.close();
+        }
+        if (isFinished) showReport(report);
+    }
+
+    /**
+     * オプションの写しを作る
+     * @param {Object} baseOptions - 元のオプション
+     * @returns {Object} 新しいオプション
+     */
+    function copyOptions(baseOptions) {
+        var copied = {};
+        for (var key in baseOptions) {
+            if (baseOptions.hasOwnProperty(key)) copied[key] = baseOptions[key];
+        }
+        return copied;
+    }
+
+    /**
+     * 利用者に知らせる
+     * @param {string} message - 文言
+     * @returns {void}
+     */
+    function notifyUser(message) {
+        alert(message);
+    }
+
+    // =========================================
+    // 対象の確認 / Target
+    // =========================================
+
+    /**
+     * 選択から、リンク配置した PDF のフレームと画像を探す。対象にできなければ理由を知らせて null
+     * @returns {Object|null} { doc, frame, graphic, file, fileName, pageNumber, spread, layer }
+     */
+    function findTargetGraphic() {
+        if (app.documents.length === 0) {
+            notifyUser(getLabel("alert.noDocument"));
+            return null;
+        }
+        var doc = app.activeDocument;
+        var selection = app.selection;
+        if (!selection || selection.length !== 1) {
+            notifyUser(getLabel("alert.selectOne"));
+            return null;
+        }
+        var selectedItem = selection[0];
+        var graphic = null;
+        var frame = selectedItem;
+        if (isGraphicObject(selectedItem)) {
+            graphic = selectedItem;
+            frame = selectedItem.parent;
+        } else if (selectedItem.hasOwnProperty("graphics") && selectedItem.graphics.length > 0) {
+            graphic = selectedItem.graphics[0];
+        }
+        if (!graphic) {
+            notifyUser(getLabel("alert.noGraphic"));
+            return null;
+        }
+        var link = graphic.itemLink;
+        if (!link || !link.isValid || isSameEnum(link.status, LinkStatus.LINK_EMBEDDED)) {
+            notifyUser(getLabel("alert.notLinked"));
+            return null;
+        }
+        if (!/\.pdf$/i.test(link.name)) {
+            notifyUser(getLabel("alert.notPdf", { name: link.name }));
+            return null;
+        }
+        var linkedFile = new File(link.filePath);
+        if (isSameEnum(link.status, LinkStatus.LINK_MISSING) || isSameEnum(link.status, LinkStatus.LINK_INACCESSIBLE) || !linkedFile.exists) {
+            notifyUser(getLabel("alert.missingLink", { name: link.name }));
+            return null;
+        }
+        if (!frame.parentPage) {
+            notifyUser(getLabel("alert.notOnPage"));
+            return null;
+        }
+        return {
+            doc: doc,
+            frame: frame,
+            graphic: graphic,
+            file: linkedFile,
+            fileName: link.name,
+            pageNumber: graphic.pdfAttributes.pageNumber,
+            spread: frame.parentPage.parent,
+            layer: frame.itemLayer
+        };
+    }
+
+    /**
+     * 列挙の値が同じか（列挙は数値として比べる）
+     * @param {*} firstValue - 列挙の値
+     * @param {*} secondValue - 列挙の値
+     * @returns {boolean} 同じなら true
+     */
+    function isSameEnum(firstValue, secondValue) {
+        return Number(firstValue) === Number(secondValue);
+    }
+
+    /**
+     * 選択したものが画像（フレームの中身）かどうか
+     * @param {Object} pageObject - 選択したもの
+     * @returns {boolean} 画像なら true
+     */
+    function isGraphicObject(pageObject) {
+        var typeName = pageObject.constructor.name;
+        return typeName === "PDF" || typeName === "Image" || typeName === "EPS" || typeName === "ImportedPage" || typeName === "PICT" || typeName === "WMF";
+    }
+
+    // =========================================
+    // ダイアログボックス / Dialog box
+    // =========================================
+
+    /**
+     * オプションのダイアログボックスを出す
+     * @param {Object} target - findTargetGraphic() の戻り値
+     * @returns {Object|null} オプション。キャンセルなら null
+     */
+    function showOptionsDialog(target) {
+        var options = copyOptions(DEFAULT_OPTIONS);
+        var dialog = new Window("dialog", getLabel("dialog.title"));
+        setupWindow(dialog);
+
+        var targetRow = dialog.add("group");
+        setupRow(targetRow, "fill", 6);
+        targetRow.add("statictext", undefined, labelText("fieldLabel.target"));
+        var targetValue = targetRow.add("statictext", undefined, getLabel("text.targetValue", { name: target.fileName, page: target.pageNumber }));
+        targetValue.alignment = ["fill", "center"];
+
+        /* ラスタライズ / Rasterize */
+        var rasterizePanel = dialog.add("panel", undefined, getLabel("panel.rasterize"));
+        setupPanel(rasterizePanel, 8);
+        var rasterizeGradientsCheckbox = rasterizePanel.add("checkbox", undefined, getLabel("checkbox.rasterizeGradients"));
+        rasterizeGradientsCheckbox.value = options.rasterizeGradients;
+        rasterizeGradientsCheckbox.helpTip = getLabel("tooltip.rasterizeGradients");
+        var resolutionRow = addNumberRow(rasterizePanel, "fieldLabel.resolution", options.resolution, "text.ppi");
+        resolutionRow.field.helpTip = getLabel("tooltip.resolution");
+
+        /* テキスト / Text */
+        var textPanel = dialog.add("panel", undefined, getLabel("panel.text"));
+        setupPanel(textPanel, 8);
+        var mergeCheckbox = textPanel.add("checkbox", undefined, getLabel("checkbox.mergeText"));
+        mergeCheckbox.value = options.mergeText;
+        var horizontalRow = addNumberRow(textPanel, "fieldLabel.horizontalGap", options.horizontalGap, "text.timesFontSize");
+        horizontalRow.field.helpTip = getLabel("tooltip.horizontalGap");
+        var verticalRow = addNumberRow(textPanel, "fieldLabel.verticalGap", options.verticalGap, "text.timesLeading");
+        verticalRow.field.helpTip = getLabel("tooltip.verticalGap");
+        var gapRow = textPanel.add("group");
+        setupRow(gapRow, "left", 6);
+        var gapLabel = gapRow.add("statictext", undefined, labelText("fieldLabel.gapHandling"));
+        gapLabel.preferredSize.width = ROW_LABEL_WIDTH;
+        gapLabel.justify = "right";
+        var insertSpacesRadio = gapRow.add("radiobutton", undefined, getLabel("radio.insertSpaces"));
+        var closeGapsRadio = gapRow.add("radiobutton", undefined, getLabel("radio.closeGaps"));
+        insertSpacesRadio.helpTip = getLabel("tooltip.insertSpaces");
+        closeGapsRadio.helpTip = getLabel("tooltip.closeGaps");
+        insertSpacesRadio.value = options.gapHandling !== "close";
+        closeGapsRadio.value = options.gapHandling === "close";
+
+        /* 結合のオンオフで、間隔の項目をディム表示にする / Dim the gap rows when merging is off */
+        mergeCheckbox.onClick = function () {
+            horizontalRow.group.enabled = mergeCheckbox.value;
+            verticalRow.group.enabled = mergeCheckbox.value;
+            gapRow.enabled = mergeCheckbox.value;
+        };
+        mergeCheckbox.onClick();
+
+        /* 変換後 / After conversion */
+        var afterPanel = dialog.add("panel", undefined, getLabel("panel.afterConversion"));
+        setupPanel(afterPanel, 8);
+        var groupCheckbox = afterPanel.add("checkbox", undefined, getLabel("checkbox.groupResult"));
+        groupCheckbox.value = options.groupResult;
+        var originalRow = afterPanel.add("group");
+        setupRow(originalRow, "left", 6);
+        originalRow.alignChildren = ["left", "top"];
+        var originalLabel = originalRow.add("statictext", undefined, labelText("fieldLabel.originalFrame"));
+        originalLabel.preferredSize.width = ROW_LABEL_WIDTH;
+        originalLabel.justify = "right";
+        var originalRadioGroup = originalRow.add("group");
+        originalRadioGroup.orientation = "column";
+        originalRadioGroup.alignChildren = ["left", "top"];
+        originalRadioGroup.spacing = 6;
+        var keepRadio = originalRadioGroup.add("radiobutton", undefined, getLabel("radio.keepOriginal"));
+        var hideRadio = originalRadioGroup.add("radiobutton", undefined, getLabel("radio.hideOriginal"));
+        var removeRadio = originalRadioGroup.add("radiobutton", undefined, getLabel("radio.removeOriginal"));
+        hideRadio.helpTip = getLabel("tooltip.hideOriginal", { name: ORIGINAL_LAYER_NAME });
+        keepRadio.value = options.originalFrame === "keep";
+        hideRadio.value = options.originalFrame === "hide";
+        removeRadio.value = options.originalFrame === "remove";
+
+        var buttonRow = addButtonRow(dialog);
+        buttonRow.rightGroup.add("button", undefined, getLabel("button.cancel"), { name: "cancel" });
+        var btnConvert = buttonRow.rightGroup.add("button", undefined, getLabel("button.convert"), { name: "ok" });
+        alignRightOnlyButtonRow(buttonRow);
+
+        btnConvert.onClick = function () {
+            var resolution = Number(resolutionRow.field.text);
+            if (isNaN(resolution) || resolution < RESOLUTION_MIN || resolution > RESOLUTION_MAX) {
+                alert(getLabel("alert.invalidResolution", { min: RESOLUTION_MIN, max: RESOLUTION_MAX }));
+                resolutionRow.field.active = true;
+                return;
+            }
+            var horizontalGap = Number(horizontalRow.field.text);
+            var verticalGap = Number(verticalRow.field.text);
+            if (mergeCheckbox.value && (!isValidGap(horizontalGap) || !isValidGap(verticalGap))) {
+                alert(getLabel("alert.invalidGap", { max: GAP_MAX }));
+                return;
+            }
+            options.rasterizeGradients = rasterizeGradientsCheckbox.value;
+            options.resolution = Math.round(resolution);
+            options.mergeText = mergeCheckbox.value;
+            if (mergeCheckbox.value) {
+                options.horizontalGap = horizontalGap;
+                options.verticalGap = verticalGap;
+            }
+            options.gapHandling = closeGapsRadio.value ? "close" : "space";
+            options.groupResult = groupCheckbox.value;
+            if (keepRadio.value) options.originalFrame = "keep";
+            else if (removeRadio.value) options.originalFrame = "remove";
+            else options.originalFrame = "hide";
+            dialog.close(1);
+        };
+
+        addVersionFooter(dialog);
+        return dialog.show() === 1 ? options : null;
+    }
+
+    /**
+     * 結合の間隔として使える値か
+     * @param {number} gapValue - 入力値
+     * @returns {boolean} 使えれば true
+     */
+    function isValidGap(gapValue) {
+        return !isNaN(gapValue) && gapValue > 0 && gapValue <= GAP_MAX;
+    }
+
+    /**
+     * 「項目名 : [数値] 単位」の行を足す
+     * @param {Panel} parentPanel - 足す先
+     * @param {string} labelPath - 項目名の LABELS のパス
+     * @param {number} initialValue - 初期値
+     * @param {string} unitPath - 単位の LABELS のパス
+     * @returns {{group: Group, field: EditText}} 行と入力欄
+     */
+    function addNumberRow(parentPanel, labelPath, initialValue, unitPath) {
+        var rowGroup = parentPanel.add("group");
+        setupRow(rowGroup, "left", 6);
+        var rowLabel = rowGroup.add("statictext", undefined, labelText(labelPath));
+        rowLabel.preferredSize.width = ROW_LABEL_WIDTH;
+        rowLabel.justify = "right";
+        var numberField = rowGroup.add("edittext", undefined, String(initialValue));
+        numberField.characters = NUMBER_FIELD_CHARACTERS;
+        rowGroup.add("statictext", undefined, getLabel(unitPath));
+        return { group: rowGroup, field: numberField };
+    }
+
+    // =========================================
+    // 進捗 / Progress
+    // =========================================
+
+    /**
+     * 進捗のパレットを出す
+     * @returns {{update: Function, close: Function}} 文言と割合を変える関数、閉じる関数
+     */
+    function createProgressWindow() {
+        var progressWindow = new Window("palette", getLabel("dialog.progressTitle"));
+        setupWindow(progressWindow, 8);
+        var messageText = progressWindow.add("statictext", undefined, "");
+        messageText.preferredSize.width = 380;
+        var progressBar = progressWindow.add("progressbar", undefined, 0, 100);
+        progressBar.preferredSize.width = 380;
+        progressWindow.show();
+        return {
+            update: function (message, ratio) {
+                messageText.text = message;
+                if (typeof ratio === "number") progressBar.value = Math.max(0, Math.min(100, ratio * 100));
+                progressWindow.update();
+            },
+            close: function () {
+                progressWindow.close();
+            }
+        };
+    }
+
+    // =========================================
+    // Illustrator で読む / Read in Illustrator
+    // =========================================
+
+    /**
+     * Illustrator に PDF のページを読ませ、結果を返す。失敗したら知らせて null
+     * @param {Object} target - 対象
+     * @param {Object} options - オプション
+     * @param {Object} progress - 進捗
+     * @param {Object} report - 結果
+     * @returns {Object|null} Illustrator が書いた結果
+     */
+    function runIllustratorExtraction(target, options, progress, report) {
+        var illustratorTarget = findIllustratorTarget();
+        if (!illustratorTarget) {
+            notifyUser(getLabel("alert.illustratorNotFound"));
+            return null;
+        }
+        if (!launchIllustrator(illustratorTarget, progress)) {
+            notifyUser(getLabel("alert.illustratorLaunchFailed"));
+            return null;
+        }
+
+        var runFolder = createRunFolder(target.file);
+        report.imageFolder = runFolder.fsName;
+        var resultFile = new File(runFolder.fsName + "/illustrator-result.txt");
+        var doneFile = new File(runFolder.fsName + "/illustrator-done.txt");
+        var job = {
+            pdfPath: target.file.fsName,
+            pageNumber: target.pageNumber,
+            resolution: options.resolution,
+            rasterizeGradients: options.rasterizeGradients,
+            outputFolder: runFolder.fsName,
+            resultPath: resultFile.fsName,
+            donePath: doneFile.fsName
+        };
+
+        var message = new BridgeTalk();
+        message.target = illustratorTarget;
+        message.body = buildIllustratorSource() + "\nextractPdfPageInIllustrator(decodeURIComponent(\"" + encodeURIComponent(serializeToSource(job)) + "\"));";
+        var sendError = "";
+        message.onError = function (errorMessage) {
+            sendError = errorMessage.body;
+        };
+        /* Illustrator が背面にあると処理が進まない / Illustrator does not proceed while it is in the background */
+        BridgeTalk.bringToFront(illustratorTarget);
+        message.send();
+
+        var startTime = new Date().getTime();
+        var elapsedSeconds = 0;
+        while (!doneFile.exists) {
+            elapsedSeconds = Math.floor((new Date().getTime() - startTime) / 1000);
+            if (elapsedSeconds >= ILLUSTRATOR_TIMEOUT_SECONDS || sendError) break;
+            progress.update(getLabel("progress.waiting", { seconds: elapsedSeconds }), 0);
+            BridgeTalk.pump();
+            $.sleep(POLL_INTERVAL_MS);
+        }
+        BridgeTalk.bringToFront(BridgeTalk.appSpecifier);
+
+        if (!doneFile.exists) {
+            if (sendError) notifyUser(getLabel("alert.illustratorFailed", { message: sendError }));
+            else notifyUser(getLabel("alert.illustratorTimeout", { seconds: ILLUSTRATOR_TIMEOUT_SECONDS }));
+            return null;
+        }
+        var resultText = readTextFile(resultFile);
+        var extraction = resultText ? eval("(" + resultText + ")") : null;
+        if (!extraction) {
+            notifyUser(getLabel("alert.illustratorFailed", { message: "" }));
+            return null;
+        }
+        if (extraction.alreadyOpen) {
+            notifyUser(getLabel("alert.alreadyOpen"));
+            return null;
+        }
+        if (!extraction.ok) {
+            notifyUser(getLabel("alert.illustratorFailed", { message: extraction.error }));
+            return null;
+        }
+        return extraction;
+    }
+
+    /**
+     * BridgeTalk の送り先を決める。InDesign と同じ世代の Illustrator を優先する（"illustrator" だけだと Beta に届くことがある）
+     * @returns {string} 送り先。見つからなければ空文字
+     */
+    function findIllustratorTarget() {
+        var preferredPrefix = "illustrator-" + (parseInt(app.version, 10) + 9);
+        var installedTargets = BridgeTalk.getTargets(null);
+        var fallbackTarget = "";
+        for (var i = 0; i < installedTargets.length; i++) {
+            var targetName = String(installedTargets[i]);
+            if (targetName === preferredPrefix || targetName.indexOf(preferredPrefix + ".") === 0) return targetName;
+            if (!fallbackTarget && targetName.indexOf("illustrator") === 0) fallbackTarget = targetName;
+        }
+        if (fallbackTarget) return BridgeTalk.getSpecifier("illustrator") || fallbackTarget;
+        return "";
+    }
+
+    /**
+     * Illustrator が起動していなければ起動し、応答するまで待つ
+     * @param {string} illustratorTarget - 送り先
+     * @param {Object} progress - 進捗
+     * @returns {boolean} 起動していれば true
+     */
+    function launchIllustrator(illustratorTarget, progress) {
+        if (BridgeTalk.isRunning(illustratorTarget)) return true;
+        BridgeTalk.launch(illustratorTarget);
+        var startTime = new Date().getTime();
+        while (!BridgeTalk.isRunning(illustratorTarget)) {
+            var elapsedSeconds = Math.floor((new Date().getTime() - startTime) / 1000);
+            if (elapsedSeconds >= ILLUSTRATOR_LAUNCH_SECONDS) return false;
+            progress.update(getLabel("progress.launching", { seconds: elapsedSeconds }), 0);
+            $.sleep(500);
+        }
+        return true;
+    }
+
+    /**
+     * 実行ごとの作業フォルダー（画像の書き出し先）を作る。前回のリンクを上書きしないように、日時の名前にする
+     * @param {File} pdfFile - 配置している PDF
+     * @returns {Folder} 作ったフォルダー
+     */
+    function createRunFolder(pdfFile) {
+        var baseFolder = new Folder(Folder.userData.fsName + "/" + SCRIPT_NAME);
+        if (!baseFolder.exists) baseFolder.create();
+        var now = new Date();
+        var stamp = now.getFullYear() + padNumber(now.getMonth() + 1, 2) + padNumber(now.getDate(), 2) + "-" +
+            padNumber(now.getHours(), 2) + padNumber(now.getMinutes(), 2) + padNumber(now.getSeconds(), 2);
+        var baseName = decodeURI(pdfFile.name).replace(/\.[^.]+$/, "").replace(/[\/\\:*?"<>|]/g, "_");
+        var runFolder = new Folder(baseFolder.fsName + "/" + baseName + "-" + stamp);
+        var suffix = 2;
+        while (runFolder.exists) {
+            runFolder = new Folder(baseFolder.fsName + "/" + baseName + "-" + stamp + "-" + suffix);
+            suffix++;
+        }
+        runFolder.create();
+        return runFolder;
+    }
+
+    /**
+     * 数値を桁数にそろえてゼロで埋める
+     * @param {number} value - 数値
+     * @param {number} digits - 桁数
+     * @returns {string} ゼロ埋めした文字列
+     */
+    function padNumber(value, digits) {
+        var text = String(value);
+        while (text.length < digits) text = "0" + text;
+        return text;
+    }
+
+    /**
+     * Illustrator に送るソースを組み立てる（関数の toString() を、終わりの目印で切り出す）
+     * @returns {string} ソース
+     */
+    function buildIllustratorSource() {
+        return getBundledFunctionSource(serializeToSource, "serializeToSource") + "\n" +
+            getBundledFunctionSource(extractPdfPageInIllustrator, "extractPdfPageInIllustrator");
+    }
+
+    /**
+     * 関数のソースを、宣言の行から終わりの目印の手前まで取り出して閉じる
+     * （toString() は前後のコメントを含めることがあるため）
+     * @param {Function} bundledFunction - 送る関数
+     * @param {string} functionName - 関数名
+     * @returns {string} 関数のソース
+     */
+    function getBundledFunctionSource(bundledFunction, functionName) {
+        var source = bundledFunction.toString().replace(/\r\n?/g, "\n");
+        var startIndex = source.indexOf("function " + functionName);
+        var endIndex = source.lastIndexOf("@@bundle-end@@");
+        endIndex = source.lastIndexOf("/*", endIndex);
+        return source.substring(startIndex, endIndex) + "\n}\n";
+    }
+
+    /* ここから下の2つの関数は Illustrator にも送る。ASCII だけで書き、関数の中にコメント・バックスラッシュを書かない
+       The next two functions are also sent to Illustrator: ASCII only, no comments or backslashes inside */
+
+    function serializeToSource(value) {
+        var quoteMark = String.fromCharCode(34);
+        var backslash = String.fromCharCode(92);
+        function toHex4(code) {
+            var hexText = code.toString(16);
+            while (hexText.length < 4) hexText = "0" + hexText;
+            return hexText;
+        }
+        function quoteText(text) {
+            var parts = [quoteMark];
+            for (var i = 0; i < text.length; i++) {
+                var code = text.charCodeAt(i);
+                if (code < 32 || code > 126 || code === 34 || code === 92) parts.push(backslash + "u" + toHex4(code));
+                else parts.push(text.charAt(i));
+            }
+            parts.push(quoteMark);
+            return parts.join("");
+        }
+        function encodeValue(item) {
+            if (item === null || item === undefined) return "null";
+            var kind = typeof item;
+            if (kind === "number") return isFinite(item) ? String(Math.round(item * 10000) / 10000) : "0";
+            if (kind === "boolean") return item ? "true" : "false";
+            if (kind === "string") return quoteText(item);
+            var parts = [];
+            if (item instanceof Array) {
+                for (var i = 0; i < item.length; i++) parts.push(encodeValue(item[i]));
+                return "[" + parts.join(",") + "]";
+            }
+            for (var key in item) {
+                if (item.hasOwnProperty(key)) parts.push(quoteText(key) + ":" + encodeValue(item[key]));
+            }
+            return "{" + parts.join(",") + "}";
+        }
+        return encodeValue(value);
+        /* @@bundle-end@@ */
+    }
+
+    function extractPdfPageInIllustrator(jobSource) {
+        var job = eval("(" + jobSource + ")");
+        var result = {
+            ok: false, error: "", alreadyOpen: false, artboard: [0, 0], contentBounds: null, items: [],
+            counts: { emptyPaths: 0, hidden: 0, imageErrors: 0 }, rasterReasons: {}, imageError: ""
+        };
+        var pdfOptions = app.preferences.PDFFileOptions;
+        var savedPageToOpen = pdfOptions.pageToOpen;
+        var savedCropBox = pdfOptions.pDFCropToBox;
+        var savedInteraction = app.userInteractionLevel;
+        var sourceDoc = null;
+        var sourcePath = "";
+        var captureDoc = null;
+        var imageCount = 0;
+        var orderCount = 0;
+        var artboardLeft = 0;
+        var artboardTop = 0;
+        var contentBounds = null;
+
+        function enumName(value) {
+            var text = String(value);
+            var dotIndex = text.lastIndexOf(".");
+            return dotIndex >= 0 ? text.substring(dotIndex + 1) : text;
+        }
+        function toLocalPoint(point) {
+            return [point[0] - artboardLeft, artboardTop - point[1]];
+        }
+        function toLocalBounds(bounds) {
+            return [bounds[0] - artboardLeft, artboardTop - bounds[1], bounds[2] - artboardLeft, artboardTop - bounds[3]];
+        }
+        function unionBounds(first, second) {
+            if (!first) return [second[0], second[1], second[2], second[3]];
+            return [Math.min(first[0], second[0]), Math.min(first[1], second[1]), Math.max(first[2], second[2]), Math.max(first[3], second[3])];
+        }
+        function nextOrder() {
+            orderCount++;
+            return orderCount;
+        }
+        function describeColor(color) {
+            var kind = color.typename;
+            if (kind === "NoColor") return null;
+            if (kind === "RGBColor") return { space: "RGB", values: [color.red, color.green, color.blue] };
+            if (kind === "CMYKColor") return { space: "CMYK", values: [color.cyan, color.magenta, color.yellow, color.black] };
+            if (kind === "GrayColor") return { space: "GRAY", values: [color.gray] };
+            if (kind === "LabColor") return { space: "LAB", values: [color.l, color.a, color.b] };
+            if (kind === "SpotColor") return { space: "SPOT", name: color.spot.name, tint: color.tint, base: describeColor(color.spot.color) };
+            if (kind === "GradientColor") return describeGradient(color);
+            return { space: "UNSUPPORTED", kind: kind };
+        }
+        function describeGradient(color) {
+            var description = null;
+            try {
+                var gradient = color.gradient;
+                var matrix = color.matrix;
+                var radians = color.angle * Math.PI / 180;
+                var originX = color.origin[0];
+                var originY = color.origin[1];
+                var endX = originX + Math.cos(radians) * color.length;
+                var endY = originY + Math.sin(radians) * color.length;
+                var sideX = originX - Math.sin(radians) * color.length;
+                var sideY = originY + Math.cos(radians) * color.length;
+                description = {
+                    space: "GRADIENT", gradientType: enumName(gradient.type), stops: [],
+                    start: toLocalPoint(transformPoint(matrix, originX, originY)),
+                    end: toLocalPoint(transformPoint(matrix, endX, endY)),
+                    side: toLocalPoint(transformPoint(matrix, sideX, sideY))
+                };
+                var stops = gradient.gradientStops;
+                for (var i = 0; i < stops.length; i++) {
+                    description.stops.push({ color: describeColor(stops[i].color), ramp: stops[i].rampPoint, mid: stops[i].midPoint, opacity: stops[i].opacity });
+                }
+            } catch (gradientError) {
+                description = { space: "UNSUPPORTED", kind: "Gradient" };
+            }
+            return description;
+        }
+        function transformPoint(matrix, x, y) {
+            return [matrix.mValueA * x + matrix.mValueC * y + matrix.mValueTX, matrix.mValueB * x + matrix.mValueD * y + matrix.mValueTY];
+        }
+        function findRasterReason(colorDescription) {
+            if (!colorDescription) return "";
+            if (colorDescription.space === "UNSUPPORTED") return colorDescription.kind === "PatternColor" ? "pattern" : "unsupportedColor";
+            if (colorDescription.space !== "GRADIENT") return "";
+            if (colorDescription.gradientType !== "LINEAR" && colorDescription.gradientType !== "RADIAL") return "freeformGradient";
+            if (job.rasterizeGradients) return "gradient";
+            for (var i = 0; i < colorDescription.stops.length; i++) {
+                var stopColor = colorDescription.stops[i].color;
+                if (!stopColor || stopColor.space === "UNSUPPORTED" || stopColor.space === "GRADIENT") return "unsupportedColor";
+            }
+            return "";
+        }
+        function readSubpath(pathItem) {
+            var points = [];
+            var pathPoints = pathItem.pathPoints;
+            for (var i = 0; i < pathPoints.length; i++) {
+                var pathPoint = pathPoints[i];
+                points.push([toLocalPoint(pathPoint.leftDirection), toLocalPoint(pathPoint.anchor), toLocalPoint(pathPoint.rightDirection)]);
+            }
+            return { points: points, closed: pathItem.closed };
+        }
+        function readPaint(pathItem, inheritedBlend) {
+            var paint = { fill: null, stroke: null, strokeWidth: 0, cap: "", join: "", miter: 10, dashes: [], blend: "NORMAL" };
+            if (pathItem.filled) paint.fill = describeColor(pathItem.fillColor);
+            if (pathItem.stroked && pathItem.strokeWidth > 0) {
+                paint.stroke = describeColor(pathItem.strokeColor);
+                if (paint.stroke) {
+                    paint.strokeWidth = pathItem.strokeWidth;
+                    paint.cap = enumName(pathItem.strokeCap);
+                    paint.join = enumName(pathItem.strokeJoin);
+                    paint.miter = pathItem.strokeMiterLimit;
+                    var dashes = pathItem.strokeDashes;
+                    for (var i = 0; i < dashes.length; i++) paint.dashes.push(dashes[i]);
+                }
+            }
+            paint.blend = enumName(pathItem.blendingMode);
+            if (paint.blend === "NORMAL" && inheritedBlend) paint.blend = inheritedBlend;
+            return paint;
+        }
+        function readMask(maskItem) {
+            var subpaths = [];
+            if (maskItem.typename === "CompoundPathItem") {
+                for (var i = 0; i < maskItem.pathItems.length; i++) subpaths.push(readSubpath(maskItem.pathItems[i]));
+            } else {
+                subpaths.push(readSubpath(maskItem));
+            }
+            return { subpaths: subpaths, bounds: toLocalBounds(maskItem.geometricBounds) };
+        }
+        function isRectangleMask(mask) {
+            if (mask.subpaths.length !== 1) return false;
+            var points = mask.subpaths[0].points;
+            if (points.length !== 4) return false;
+            for (var i = 0; i < 4; i++) {
+                var current = points[i];
+                var following = points[(i + 1) % 4];
+                for (var k = 0; k < 2; k++) {
+                    if (Math.abs(current[k * 2][0] - current[1][0]) > 0.01 || Math.abs(current[k * 2][1] - current[1][1]) > 0.01) return false;
+                }
+                var isVertical = Math.abs(current[1][0] - following[1][0]) < 0.01;
+                var isHorizontal = Math.abs(current[1][1] - following[1][1]) < 0.01;
+                if (!isVertical && !isHorizontal) return false;
+            }
+            return true;
+        }
+        function findMaskItem(group) {
+            var children = group.pageItems;
+            for (var i = 0; i < children.length; i++) {
+                var child = children[i];
+                if (child.typename === "PathItem" && child.clipping) return child;
+                if (child.typename === "CompoundPathItem" && child.pathItems.length > 0 && child.pathItems[0].clipping) return child;
+            }
+            return null;
+        }
+        function isMaskWithoutEffect(mask, maskItem, group) {
+            if (!isRectangleMask(mask)) return false;
+            var children = group.pageItems;
+            var contentArea = null;
+            for (var i = 0; i < children.length; i++) {
+                if (children[i] === maskItem || children[i].hidden) continue;
+                contentArea = unionBounds(contentArea, toLocalBounds(children[i].visibleBounds));
+            }
+            if (!contentArea) return true;
+            var maskArea = mask.bounds;
+            var tolerance = 0.5;
+            return contentArea[0] >= maskArea[0] - tolerance && contentArea[1] >= maskArea[1] - tolerance &&
+                contentArea[2] <= maskArea[2] + tolerance && contentArea[3] <= maskArea[3] + tolerance;
+        }
+        function padNumber(value) {
+            var text = String(value);
+            while (text.length < 3) text = "0" + text;
+            return text;
+        }
+        function captureItem(item) {
+            if (!captureDoc) {
+                captureDoc = app.documents.add(DocumentColorSpace.RGB, Math.max(result.artboard[0], 100), Math.max(result.artboard[1], 100));
+                app.activeDocument = sourceDoc;
+            }
+            var copy = item.duplicate(captureDoc.layers[0], ElementPlacement.PLACEATEND);
+            if (copy.hidden) copy.hidden = false;
+            imageCount++;
+            var imageFile = new File(job.outputFolder + "/image-" + padNumber(imageCount) + ".png");
+            var captureOptions = new ImageCaptureOptions();
+            captureOptions.resolution = job.resolution;
+            captureOptions.antiAliasing = true;
+            captureOptions.transparency = true;
+            try {
+                captureDoc.imageCapture(imageFile, copy.visibleBounds, captureOptions);
+            } finally {
+                copy.remove();
+            }
+            return imageFile.fsName;
+        }
+        function addImage(item, clipMask, reason, inheritedBlend) {
+            var record = { type: "image", order: nextOrder(), file: "", bounds: toLocalBounds(item.visibleBounds), clip: clipMask, reason: reason, blend: "NORMAL" };
+            try {
+                record.blend = enumName(item.blendingMode);
+            } catch (blendError) {
+                record.blend = "NORMAL";
+            }
+            if (record.blend === "NORMAL" && inheritedBlend) record.blend = inheritedBlend;
+            try {
+                record.file = captureItem(item);
+            } catch (captureError) {
+                result.counts.imageErrors++;
+                if (!result.imageError) result.imageError = String(captureError);
+                return;
+            }
+            if (reason) result.rasterReasons[reason] = (result.rasterReasons[reason] || 0) + 1;
+            result.items.push(record);
+        }
+        function addPath(item, subpaths, paintSource, clipMask, inheritedBlend) {
+            var paint = readPaint(paintSource, inheritedBlend);
+            if (!paint.fill && !paint.stroke) {
+                result.counts.emptyPaths++;
+                return;
+            }
+            var reason = findRasterReason(paint.fill) || findRasterReason(paint.stroke);
+            if (reason) {
+                addImage(item, clipMask, reason, inheritedBlend);
+                return;
+            }
+            var evenOdd = false;
+            try { evenOdd = subpaths.length > 1 && paintSource.evenodd === true; } catch (evenOddError) { evenOdd = false; }
+            result.items.push({ type: "path", order: nextOrder(), subpaths: subpaths, evenOdd: evenOdd, paint: paint, clip: clipMask });
+        }
+        function readCharacterFormat(textRange) {
+            var attributes = textRange.characterAttributes;
+            var font = attributes.textFont;
+            return {
+                font: { name: font.name, family: font.family, style: font.style },
+                size: attributes.size, tracking: attributes.tracking, leading: attributes.leading, autoLeading: attributes.autoLeading,
+                hScale: attributes.horizontalScale, vScale: attributes.verticalScale, baselineShift: attributes.baselineShift,
+                fill: describeColor(attributes.fillColor), stroke: describeColor(attributes.strokeColor), strokeWeight: attributes.strokeWeight
+            };
+        }
+        function addText(frame, inheritedBlend) {
+            var kindName = enumName(frame.kind);
+            if (kindName === "PATHTEXT") {
+                addImage(frame, null, "pathText", inheritedBlend);
+                return;
+            }
+            var matrix = frame.matrix;
+            var record = {
+                type: "text", order: nextOrder(), kind: kindName, vertical: enumName(frame.orientation) === "VERTICAL",
+                angle: Math.atan2(matrix.mValueB, matrix.mValueA) * 180 / Math.PI,
+                scale: [Math.sqrt(matrix.mValueA * matrix.mValueA + matrix.mValueB * matrix.mValueB), Math.sqrt(matrix.mValueC * matrix.mValueC + matrix.mValueD * matrix.mValueD)],
+                anchor: null, bounds: toLocalBounds(frame.geometricBounds), areaBounds: null, runs: [], paragraphs: [], blend: "NORMAL"
+            };
+            record.blend = enumName(frame.blendingMode);
+            if (record.blend === "NORMAL" && inheritedBlend) record.blend = inheritedBlend;
+            if (kindName === "POINTTEXT") record.anchor = toLocalPoint(frame.anchor);
+            else record.areaBounds = toLocalBounds(frame.textPath.geometricBounds);
+            var wholeFormat = readCharacterFormat(frame.textRange);
+            var characters = frame.textRange.characters;
+            var lastRun = null;
+            for (var i = 0; i < characters.length; i++) {
+                var character = characters[i];
+                var characterText = character.contents;
+                var format = wholeFormat;
+                try {
+                    format = readCharacterFormat(character);
+                } catch (formatError) {
+                    format = wholeFormat;
+                }
+                var formatKey = serializeToSource(format);
+                if (lastRun && lastRun.key === formatKey) {
+                    lastRun.text += characterText;
+                } else {
+                    lastRun = { key: formatKey, text: characterText, format: format };
+                    record.runs.push(lastRun);
+                }
+            }
+            for (var r = 0; r < record.runs.length; r++) {
+                var run = record.runs[r];
+                var flatRun = run.format;
+                flatRun.text = run.text;
+                record.runs[r] = flatRun;
+            }
+            var paragraphs = frame.paragraphs;
+            for (var p = 0; p < paragraphs.length; p++) {
+                var paragraphAttributes = paragraphs[p].paragraphAttributes;
+                record.paragraphs.push({
+                    justification: enumName(paragraphAttributes.justification),
+                    leftIndent: paragraphAttributes.leftIndent, rightIndent: paragraphAttributes.rightIndent,
+                    firstLineIndent: paragraphAttributes.firstLineIndent,
+                    spaceBefore: paragraphAttributes.spaceBefore, spaceAfter: paragraphAttributes.spaceAfter
+                });
+            }
+            if (record.runs.length > 0) result.items.push(record);
+        }
+        function processGroup(group, clipMask, inheritedBlend) {
+            var groupBlend = enumName(group.blendingMode);
+            var childBlend = groupBlend !== "NORMAL" ? groupBlend : inheritedBlend;
+            var activeMask = clipMask;
+            var maskItem = group.clipped ? findMaskItem(group) : null;
+            if (maskItem) {
+                var mask = readMask(maskItem);
+                if (!isMaskWithoutEffect(mask, maskItem, group)) activeMask = mask;
+            }
+            var children = group.pageItems;
+            for (var i = children.length - 1; i >= 0; i--) processItem(children[i], activeMask, childBlend);
+        }
+        function processItem(item, clipMask, inheritedBlend) {
+            if (item.hidden) {
+                result.counts.hidden++;
+                return;
+            }
+            var kind = item.typename;
+            if (kind === "GroupItem") {
+                processGroup(item, clipMask, inheritedBlend);
+            } else if (kind === "PathItem") {
+                if (item.clipping || item.guides) return;
+                addPath(item, [readSubpath(item)], item, clipMask, inheritedBlend);
+            } else if (kind === "CompoundPathItem") {
+                if (item.pathItems.length === 0 || item.pathItems[0].clipping) return;
+                var subpaths = [];
+                for (var i = 0; i < item.pathItems.length; i++) subpaths.push(readSubpath(item.pathItems[i]));
+                addPath(item, subpaths, item.pathItems[0], clipMask, inheritedBlend);
+            } else if (kind === "TextFrame") {
+                addText(item, inheritedBlend);
+            } else if (kind === "RasterItem" || kind === "PlacedItem") {
+                addImage(item, clipMask, "", inheritedBlend);
+            } else {
+                addImage(item, clipMask, "otherObject", inheritedBlend);
+            }
+        }
+        function processLayer(layer) {
+            if (!layer.visible) return;
+            for (var s = layer.layers.length - 1; s >= 0; s--) processLayer(layer.layers[s]);
+            var items = layer.pageItems;
+            for (var i = items.length - 1; i >= 0; i--) {
+                if (!items[i].hidden) contentBounds = unionBounds(contentBounds, toLocalBounds(items[i].visibleBounds));
+                processItem(items[i], null, "");
+            }
+        }
+        function writeText(path, text) {
+            var outputFile = new File(path);
+            outputFile.encoding = "UTF-8";
+            outputFile.lineFeed = "Unix";
+            outputFile.open("w");
+            outputFile.write(text);
+            outputFile.close();
+        }
+
+        try {
+            var openPaths = {};
+            for (var d = 0; d < app.documents.length; d++) {
+                try {
+                    openPaths[app.documents[d].fullName.fsName] = true;
+                } catch (pathError) {
+                    openPaths[app.documents[d].name] = true;
+                }
+            }
+            pdfOptions.pageToOpen = job.pageNumber;
+            pdfOptions.pDFCropToBox = PDFBoxType.PDFCROPBOX;
+            app.userInteractionLevel = UserInteractionLevel.DONTDISPLAYALERTS;
+            sourceDoc = app.open(new File(job.pdfPath));
+            sourcePath = sourceDoc.fullName.fsName;
+            pdfOptions.pageToOpen = savedPageToOpen;
+            pdfOptions.pDFCropToBox = savedCropBox;
+            if (openPaths[sourcePath]) {
+                result.alreadyOpen = true;
+                sourcePath = "";
+            } else {
+                var artboardRect = sourceDoc.artboards[0].artboardRect;
+                artboardLeft = artboardRect[0];
+                artboardTop = artboardRect[1];
+                result.artboard = [artboardRect[2] - artboardRect[0], artboardRect[1] - artboardRect[3]];
+                for (var layerIndex = sourceDoc.layers.length - 1; layerIndex >= 0; layerIndex--) processLayer(sourceDoc.layers[layerIndex]);
+                result.contentBounds = contentBounds;
+                result.ok = true;
+            }
+        } catch (extractError) {
+            result.error = String(extractError) + (extractError.line ? " (line " + extractError.line + ")" : "");
+        }
+        try {
+            if (captureDoc) captureDoc.close(SaveOptions.DONOTSAVECHANGES);
+        } catch (closeCaptureError) {
+            result.error = result.error || String(closeCaptureError);
+        }
+        if (sourcePath) {
+            for (var c = app.documents.length - 1; c >= 0; c--) {
+                var openDoc = app.documents[c];
+                var openPath = "";
+                try {
+                    openPath = openDoc.fullName.fsName;
+                } catch (readPathError) {
+                    openPath = "";
+                }
+                if (openPath === sourcePath) {
+                    openDoc.close(SaveOptions.DONOTSAVECHANGES);
+                    break;
+                }
+            }
+        }
+        pdfOptions.pageToOpen = savedPageToOpen;
+        pdfOptions.pDFCropToBox = savedCropBox;
+        app.userInteractionLevel = savedInteraction;
+        writeText(job.resultPath, serializeToSource(result));
+        writeText(job.donePath, "done");
+        return "done";
+        /* @@bundle-end@@ */
+    }
+
+    var BUNDLED_FUNCTIONS_END = true; /* toString() が直後のコメントを取り込まないように、文を置く / a statement so toString() does not pick up the comment below */
+
+    // =========================================
+    // テキストの準備 / Preparing the text
+    // =========================================
+
+    /**
+     * Illustrator の結果を、InDesign で作るものの一覧にする（塗りのないテキストを除き、文字化けを読み直し、結合する）
+     * @param {Object} extraction - Illustrator の結果
+     * @param {Object} target - 対象
+     * @param {Object} options - オプション
+     * @param {Object} progress - 進捗
+     * @param {Object} report - 結果
+     * @returns {{tasks: Array, extraction: Object}} 作るものの一覧（重なり順）
+     */
+    function prepareBuildPlan(extraction, target, options, progress, report) {
+        report.counts.emptyPaths += extraction.counts.emptyPaths;
+        report.counts.hidden += extraction.counts.hidden;
+        report.rasterReasons = extraction.rasterReasons;
+        if (extraction.counts.imageErrors > 0) {
+            report.counts.errors += extraction.counts.imageErrors;
+            if (!report.firstError) report.firstError = extraction.imageError;
+        }
+
+        var tasks = [];
+        var textRecords = [];
+        for (var i = 0; i < extraction.items.length; i++) {
+            var item = extraction.items[i];
+            if (item.type === "text") {
+                removeUnfilledRuns(item, report);
+                if (item.runs.length > 0) textRecords.push(item);
+            } else {
+                tasks.push(item);
+            }
+        }
+
+        progress.update(getLabel("progress.rereading"), 0);
+        var fragments = createTextFragments(textRecords);
+        var garbledFonts = findGarbledFonts(textRecords);
+        var garbledFragments = [];
+        for (var f = 0; f < fragments.length; f++) {
+            if (hasGarbledRun(fragments[f].record, garbledFonts)) garbledFragments.push(fragments[f]);
+        }
+        if (garbledFragments.length > 0) {
+            if (File.fs === "Macintosh") rereadGarbledText(garbledFragments, fragments, target, extraction, options, report);
+            else report.counts.garbledOnWindows = garbledFragments.length;
+        }
+        for (var t = 0; t < textRecords.length; t++) report.counts.kangxi += replaceKangxiRadicals(textRecords[t].runs);
+
+        progress.update(getLabel("progress.preparing"), 0);
+        var textTasks = buildTextTasks(textRecords, fragments, options, report);
+        for (var k = 0; k < textTasks.length; k++) tasks.push(textTasks[k]);
+        tasks = sortByOrder(tasks);
+        return { tasks: tasks, extraction: extraction };
+    }
+
+    /**
+     * 塗りのない文字（PowerPoint が太字に見せるための重ね描き）を除く
+     * @param {Object} textRecord - テキストの記録
+     * @param {Object} report - 結果
+     * @returns {void}
+     */
+    function removeUnfilledRuns(textRecord, report) {
+        var keptRuns = [];
+        var removedCount = 0;
+        for (var i = 0; i < textRecord.runs.length; i++) {
+            var run = textRecord.runs[i];
+            if (run.fill) keptRuns.push(run);
+            else removedCount += run.text.length;
+        }
+        if (removedCount > 0 && keptRuns.length === 0) report.counts.fillNoneTexts++;
+        textRecord.runs = keptRuns;
+    }
+
+    /**
+     * 結合・読み直しの対象にできるテキスト（横組み・回転なし・ポイント文字・1行）を、位置の情報つきで取り出す
+     * @param {Array} textRecords - テキストの記録
+     * @returns {Array} 断片の一覧 { record, x0, x1, baseline, size }
+     */
+    function createTextFragments(textRecords) {
+        var fragments = [];
+        for (var i = 0; i < textRecords.length; i++) {
+            var record = textRecords[i];
+            record.fragment = null;
+            if (record.kind !== "POINTTEXT" || record.vertical || Math.abs(record.angle) > 0.05) continue;
+            if (joinRunTexts(record.runs).search(/[\r\n\u0003]/) >= 0) continue;
+            var fragment = {
+                record: record,
+                x0: record.bounds[0],
+                x1: record.bounds[2],
+                baseline: record.anchor[1],
+                size: getLargestSize(record.runs) * record.scale[1]
+            };
+            record.fragment = fragment;
+            fragments.push(fragment);
+        }
+        return fragments;
+    }
+
+    /**
+     * 文字の並びの文字列をつなぐ
+     * @param {Array} runs - 文字の並び
+     * @returns {string} 文字列
+     */
+    function joinRunTexts(runs) {
+        var parts = [];
+        for (var i = 0; i < runs.length; i++) parts.push(runs[i].text);
+        return parts.join("");
+    }
+
+    /**
+     * 文字の並びの中で最も大きい文字サイズ
+     * @param {Array} runs - 文字の並び
+     * @returns {number} 文字サイズ
+     */
+    function getLargestSize(runs) {
+        var largest = 0;
+        for (var i = 0; i < runs.length; i++) largest = Math.max(largest, runs[i].size);
+        return largest || 12;
+    }
+
+    /**
+     * 文字化けしているフォントを探す。サブセットの TrueType フォントは、文字コードが「!」から順に振られるので、
+     * そのフォントの文字が「!」から始まる狭い範囲にまとまっていれば化けているとみなす
+     * @param {Array} textRecords - テキストの記録
+     * @returns {Object} フォント名 → true
+     */
+    function findGarbledFonts(textRecords) {
+        var codesByFont = {};
+        var invalidByFont = {};
+        for (var i = 0; i < textRecords.length; i++) {
+            var runs = textRecords[i].runs;
+            for (var r = 0; r < runs.length; r++) {
+                var fontName = runs[r].font.name;
+                if (!codesByFont[fontName]) codesByFont[fontName] = {};
+                var text = runs[r].text;
+                for (var c = 0; c < text.length; c++) {
+                    var code = text.charCodeAt(c);
+                    if (code <= 0x20) continue;
+                    codesByFont[fontName][code] = true;
+                    if (code === 0xFFFD || (code >= 0xE000 && code <= 0xF8FF)) invalidByFont[fontName] = true;
+                }
+            }
+        }
+        var garbledFonts = {};
+        for (var name in codesByFont) {
+            if (!codesByFont.hasOwnProperty(name)) continue;
+            if (invalidByFont[name] || isSequentialSubsetCodes(codesByFont[name])) garbledFonts[name] = true;
+        }
+        return garbledFonts;
+    }
+
+    /**
+     * 文字コードの集まりが「!」から始まる狭い範囲に詰まっているか
+     * @param {Object} codeSet - 文字コード → true
+     * @returns {boolean} 詰まっていれば true
+     */
+    function isSequentialSubsetCodes(codeSet) {
+        var distinctCount = 0;
+        var maxCode = 0;
+        for (var key in codeSet) {
+            if (!codeSet.hasOwnProperty(key)) continue;
+            var code = Number(key);
+            if (code < 0x21 || code > 0xFF) return false;
+            distinctCount++;
+            maxCode = Math.max(maxCode, code);
+        }
+        if (!codeSet[0x21]) return false;
+        return (maxCode - 0x21 + 1) <= distinctCount * 1.6 + 4;
+    }
+
+    /**
+     * テキストに文字化けしたフォントの文字が含まれるか
+     * @param {Object} textRecord - テキストの記録
+     * @param {Object} garbledFonts - findGarbledFonts() の戻り値
+     * @returns {boolean} 含まれれば true
+     */
+    function hasGarbledRun(textRecord, garbledFonts) {
+        for (var i = 0; i < textRecord.runs.length; i++) {
+            if (garbledFonts[textRecord.runs[i].font.name]) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 断片を、同じベースラインごとの行にまとめ、行の中を左から並べる
+     * @param {Array} fragments - 断片
+     * @returns {Array} 行の一覧（断片の配列の配列）
+     */
+    function groupFragmentsByBaseline(fragments) {
+        var keys = [];
+        for (var i = 0; i < fragments.length; i++) {
+            keys.push(sortKeyNumber(fragments[i].baseline) + "\u0001" + sortKeyNumber(fragments[i].x0) + "\u0001" + padNumber(i, 6));
+        }
+        keys.sort();
+        var rows = [];
+        var currentRow = null;
+        for (var k = 0; k < keys.length; k++) {
+            var fragment = fragments[Number(keys[k].split("\u0001")[2])];
+            var tolerance = fragment.size * 0.3;
+            if (currentRow && Math.abs(fragment.baseline - currentRow.baseline) <= tolerance) {
+                currentRow.fragments.push(fragment);
+            } else {
+                currentRow = { baseline: fragment.baseline, fragments: [fragment] };
+                rows.push(currentRow);
+            }
+        }
+        for (var r = 0; r < rows.length; r++) rows[r].fragments = sortFragmentsByX(rows[r].fragments);
+        return rows;
+    }
+
+    /**
+     * 断片を左端の順に並べる
+     * @param {Array} fragments - 断片
+     * @returns {Array} 並べた断片
+     */
+    function sortFragmentsByX(fragments) {
+        var keys = [];
+        for (var i = 0; i < fragments.length; i++) keys.push(sortKeyNumber(fragments[i].x0) + "\u0001" + padNumber(i, 6));
+        keys.sort();
+        var sorted = [];
+        for (var k = 0; k < keys.length; k++) sorted.push(fragments[Number(keys[k].split("\u0001")[1])]);
+        return sorted;
+    }
+
+    /**
+     * 数値を、引数なしの sort() で並べられる文字列にする（負の値にも対応）
+     * @param {number} value - 数値
+     * @returns {string} 並べ替えのキー
+     */
+    function sortKeyNumber(value) {
+        return padNumber(Math.round((value + 100000) * 1000), 12);
+    }
+
+    /**
+     * 文字化けしたテキストを、macOS の PDFKit で同じ位置から読み直して置き換える
+     * @param {Array} garbledFragments - 化けている断片
+     * @param {Array} allFragments - すべての断片（読み取る範囲を隣に広げすぎないため）
+     * @param {Object} target - 対象
+     * @param {Object} extraction - Illustrator の結果
+     * @param {Object} options - オプション
+     * @param {Object} report - 結果
+     * @returns {void}
+     */
+    function rereadGarbledText(garbledFragments, allFragments, target, extraction, options, report) {
+        var chains = buildRereadChains(garbledFragments, allFragments, options);
+        var rects = [];
+        for (var i = 0; i < chains.length; i++) rects.push(chains[i].rect);
+
+        var runFolder = new Folder(report.imageFolder);
+        var scriptFile = new File(runFolder.fsName + "/reread-text.js");
+        var jobFile = new File(runFolder.fsName + "/reread-job.json");
+        var outputFile = new File(runFolder.fsName + "/reread-result.json");
+        writeTextFile(scriptFile, PDFKIT_READER_SOURCE.join("\n"));
+        writeTextFile(jobFile, serializeToSource({ pdf: target.file.fsName, page: target.pageNumber, rects: rects, out: outputFile.fsName }));
+        var shellCommand = "/usr/bin/osascript -l JavaScript " + quoteForShell(scriptFile.fsName) + " " + quoteForShell(jobFile.fsName);
+        try {
+            app.doScript("do shell script \"" + escapeForAppleScript(shellCommand) + "\"", ScriptLanguage.APPLESCRIPT_LANGUAGE);
+        } catch (shellError) {
+            report.counts.rereadFailed += garbledFragments.length;
+            return;
+        }
+        var outputText = outputFile.exists ? readTextFile(outputFile) : "";
+        var rereadResult = outputText ? eval("(" + outputText + ")") : null;
+        if (!rereadResult || !rereadResult.ok || rereadResult.rotation) {
+            report.counts.rereadFailed += garbledFragments.length;
+            return;
+        }
+        for (var c = 0; c < chains.length; c++) {
+            var row = rereadResult.rows[c];
+            if (row && applyRereadRow(chains[c].fragments, row)) report.counts.reread += chains[c].fragments.length;
+            else report.counts.rereadFailed += chains[c].fragments.length;
+        }
+    }
+
+    /**
+     * 化けている断片を、同じ行で続いているものごとにまとめ、PDFKit で読む範囲（ページの座標、y は下向き）を決める
+     * @param {Array} garbledFragments - 化けている断片
+     * @param {Array} allFragments - すべての断片
+     * @param {Object} options - オプション
+     * @returns {Array} { fragments, rect: [左, 上, 右, 下] }
+     */
+    function buildRereadChains(garbledFragments, allFragments, options) {
+        for (var g = 0; g < garbledFragments.length; g++) garbledFragments[g].isGarbled = true;
+        var rows = groupFragmentsByBaseline(allFragments);
+        var chains = [];
+        for (var r = 0; r < rows.length; r++) {
+            var rowFragments = rows[r].fragments;
+            var currentChain = null;
+            for (var i = 0; i < rowFragments.length; i++) {
+                var fragment = rowFragments[i];
+                if (!fragment.isGarbled) {
+                    currentChain = null;
+                    continue;
+                }
+                var characterCount = countCharacters(joinRunTexts(fragment.record.runs));
+                if (currentChain) {
+                    var last = currentChain.fragments[currentChain.fragments.length - 1];
+                    var estimatedEnd = last.x0 + last.characterCount * last.size;
+                    if (fragment.x0 - estimatedEnd > Math.max(options.horizontalGap, 1) * fragment.size) currentChain = null;
+                }
+                fragment.characterCount = characterCount;
+                if (!currentChain) {
+                    currentChain = { fragments: [] };
+                    chains.push(currentChain);
+                }
+                currentChain.fragments.push(fragment);
+            }
+            /* 範囲の右端は、次の（化けていない・別の）断片の手前まで / The right edge stops before the next fragment outside the chain */
+            for (var k = 0; k < rowFragments.length; k++) rowFragments[k].rowIndex = k;
+            for (var c = 0; c < chains.length; c++) {
+                var chain = chains[c];
+                if (chain.rect) continue;
+                var first = chain.fragments[0];
+                var lastFragment = chain.fragments[chain.fragments.length - 1];
+                var nextFragment = rowFragments[lastFragment.rowIndex + 1];
+                var maxRight = lastFragment.x0 + lastFragment.characterCount * lastFragment.size * 1.05 + 1;
+                if (nextFragment) maxRight = Math.min(maxRight, nextFragment.x0 - 0.5);
+                var size = getLargestFragmentSize(chain.fragments);
+                var baseline = first.baseline;
+                chain.rect = [first.x0 - size * 0.1, baseline - size * 0.6, Math.max(maxRight, lastFragment.x0 + size * 0.2), baseline - size * 0.1];
+            }
+        }
+        return chains;
+    }
+
+    /**
+     * 断片の中で最も大きい文字サイズ
+     * @param {Array} fragments - 断片
+     * @returns {number} 文字サイズ
+     */
+    function getLargestFragmentSize(fragments) {
+        var largest = 0;
+        for (var i = 0; i < fragments.length; i++) largest = Math.max(largest, fragments[i].size);
+        return largest;
+    }
+
+    /**
+     * PDFKit で読んだ1行を、断片の文字と左端・右端に当てる。文字の数が合わなければ何もしない
+     * @param {Array} fragments - 断片（左から）
+     * @param {Object} row - PDFKit の読み取り { text, chars: [[文字, x, 幅], …] }
+     * @returns {boolean} 置き換えたら true
+     */
+    function applyRereadRow(fragments, row) {
+        var pdfCharacters = [];
+        var pdfNonSpace = [];
+        for (var i = 0; i < row.chars.length; i++) {
+            var entry = row.chars[i];
+            if (entry[0] === "\n" || entry[0] === "\r") continue;
+            pdfCharacters.push(entry);
+            if (!/^\s+$/.test(entry[0])) pdfNonSpace.push(entry);
+        }
+        var sourceCount = 0;
+        var sourceNonSpace = 0;
+        for (var f = 0; f < fragments.length; f++) {
+            var characters = splitCharacters(joinRunTexts(fragments[f].record.runs));
+            sourceCount += characters.length;
+            for (var c = 0; c < characters.length; c++) {
+                if (!/^\s+$/.test(characters[c])) sourceNonSpace++;
+            }
+        }
+        var useAll = pdfCharacters.length === sourceCount;
+        if (!useAll && pdfNonSpace.length !== sourceNonSpace) return false;
+        var replacements = useAll ? pdfCharacters : pdfNonSpace;
+        var replacementIndex = 0;
+        for (var k = 0; k < fragments.length; k++) {
+            var fragment = fragments[k];
+            var firstEntry = null;
+            var lastEntry = null;
+            var runs = fragment.record.runs;
+            for (var r = 0; r < runs.length; r++) {
+                var runCharacters = splitCharacters(runs[r].text);
+                for (var n = 0; n < runCharacters.length; n++) {
+                    if (!useAll && /^\s+$/.test(runCharacters[n])) continue;
+                    var replacement = replacements[replacementIndex++];
+                    runCharacters[n] = replacement[0];
+                    if (!firstEntry) firstEntry = replacement;
+                    lastEntry = replacement;
+                }
+                runs[r].text = runCharacters.join("");
+            }
+            if (firstEntry) {
+                fragment.x0 = firstEntry[1];
+                fragment.x1 = lastEntry[1] + lastEntry[2];
+                fragment.isReread = true;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 文字列を1文字ずつに分ける（サロゲートペアは1文字）
+     * @param {string} text - 文字列
+     * @returns {Array} 文字の配列
+     */
+    function splitCharacters(text) {
+        var characters = [];
+        for (var i = 0; i < text.length; i++) {
+            var code = text.charCodeAt(i);
+            if (code >= 0xD800 && code <= 0xDBFF && i + 1 < text.length) {
+                characters.push(text.substring(i, i + 2));
+                i++;
+            } else {
+                characters.push(text.charAt(i));
+            }
+        }
+        return characters;
+    }
+
+    /**
+     * 文字数を数える（サロゲートペアは1文字。InDesign の characters と同じ数え方）
+     * @param {string} text - 文字列
+     * @returns {number} 文字数
+     */
+    function countCharacters(text) {
+        return splitCharacters(text).length;
+    }
+
+    /**
+     * シェルの引数として単一引用符で囲む
+     * @param {string} text - 文字列
+     * @returns {string} 囲んだ文字列
+     */
+    function quoteForShell(text) {
+        return "'" + text.replace(/'/g, "'\\''") + "'";
+    }
+
+    /**
+     * AppleScript の文字列リテラルの中に入れられるようにする
+     * @param {string} text - 文字列
+     * @returns {string} エスケープした文字列
+     */
+    function escapeForAppleScript(text) {
+        return text.replace(/\\/g, "\\\\").replace(/"/g, "\\\"");
+    }
+
+    /* PDFKit で読み直す JXA（osascript -l JavaScript）。引数は読み取りの指示の JSON ファイル
+       JXA run by osascript -l JavaScript; the argument is a JSON file with the job */
+    var PDFKIT_READER_SOURCE = [
+        "ObjC.import('Foundation');",
+        "ObjC.import('Quartz');",
+        "function readText(path) { return $.NSString.stringWithContentsOfFileEncodingError(path, $.NSUTF8StringEncoding, null).js; }",
+        "function writeText(path, text) { $(text).writeToFileAtomicallyEncodingError(path, true, $.NSUTF8StringEncoding, null); }",
+        "function run(argv) {",
+        "  var job = JSON.parse(readText(argv[0]));",
+        "  var out = { ok: false, crop: null, rotation: 0, rows: [] };",
+        "  var doc = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(job.pdf));",
+        "  if (!doc || doc.isNil() || doc.isLocked) { writeText(job.out, JSON.stringify(out)); return 'locked'; }",
+        "  var page = doc.pageAtIndex(job.page - 1);",
+        "  var crop = page.boundsForBox($.kPDFDisplayBoxCropBox);",
+        "  var cropX = crop.origin.x, cropY = crop.origin.y, cropHeight = crop.size.height;",
+        "  out.crop = [cropX, cropY, crop.size.width, cropHeight];",
+        "  out.rotation = Number(page.rotation) % 360;",
+        "  for (var i = 0; i < job.rects.length; i++) {",
+        "    var r = job.rects[i];",
+        "    var rect = $.NSMakeRect(cropX + r[0], cropY + cropHeight - r[3], r[2] - r[0], r[3] - r[1]);",
+        "    var selection = page.selectionForRect(rect);",
+        "    var row = { text: '', chars: [] };",
+        "    if (selection && !selection.isNil()) {",
+        "      row.text = selection.string.js || '';",
+        "      var rangeCount = Number(selection.numberOfTextRangesOnPage(page));",
+        "      for (var k = 0; k < rangeCount; k++) {",
+        "        var range = selection.rangeAtIndexOnPage(k, page);",
+        "        var start = Number(range.location), length = Number(range.length);",
+        "        for (var c = start; c < start + length; c++) {",
+        "          var one = page.selectionForRange($.NSMakeRange(c, 1));",
+        "          if (!one || one.isNil()) continue;",
+        "          var text = one.string.js;",
+        "          if (!text) continue;",
+        "          var bounds = one.boundsForPage(page);",
+        "          var x = Number(bounds.origin.x), width = Number(bounds.size.width);",
+        "          if (!isFinite(x)) continue;",
+        "          var previous = row.chars[row.chars.length - 1];",
+        "          if (previous && previous[0] === text && Math.abs(previous[1] - (x - cropX)) < 0.01) continue;",
+        "          row.chars.push([text, x - cropX, width]);",
+        "        }",
+        "      }",
+        "    }",
+        "    out.rows.push(row);",
+        "  }",
+        "  out.ok = true;",
+        "  writeText(job.out, JSON.stringify(out));",
+        "  return 'ok';",
+        "}"
+    ];
+
+    /**
+     * 康煕部首（⼿・⽤ など）を通常の漢字に置き換える
+     * @param {Array} runs - 文字の並び
+     * @returns {number} 置き換えた文字数
+     */
+    function replaceKangxiRadicals(runs) {
+        var replacedCount = 0;
+        for (var i = 0; i < runs.length; i++) {
+            var text = runs[i].text;
+            var parts = [];
+            for (var c = 0; c < text.length; c++) {
+                var code = text.charCodeAt(c);
+                if (code >= KANGXI_RADICAL_FIRST && code <= KANGXI_RADICAL_LAST) {
+                    parts.push(KANGXI_UNIFIED_IDEOGRAPHS.charAt(code - KANGXI_RADICAL_FIRST));
+                    replacedCount++;
+                } else {
+                    parts.push(text.charAt(c));
+                }
+            }
+            runs[i].text = parts.join("");
+        }
+        return replacedCount;
+    }
+
+    // =========================================
+    // テキストの結合 / Merging text
+    // =========================================
+
+    /**
+     * テキストの記録から、InDesign で作るテキストの一覧を作る。オプションがオンなら、分かれたテキストを行・段落に結合する
+     * @param {Array} textRecords - テキストの記録
+     * @param {Array} fragments - 結合できる断片
+     * @param {Object} options - オプション
+     * @param {Object} report - 結果
+     * @returns {Array} テキストの作業 { type: "text", order, paragraphs, geometry }
+     */
+    function buildTextTasks(textRecords, fragments, options, report) {
+        var tasks = [];
+        for (var i = 0; i < textRecords.length; i++) {
+            if (!textRecords[i].fragment) tasks.push(createStandaloneTextTask(textRecords[i]));
+        }
+        var lines = buildLines(fragments, options);
+        var paragraphs = options.mergeText ? buildParagraphs(lines, options) : wrapLinesAsParagraphs(lines);
+        for (var p = 0; p < paragraphs.length; p++) tasks.push(createMergedTextTask(paragraphs[p]));
+        if (options.mergeText) {
+            report.counts.textSources = textRecords.length;
+            report.counts.textResults = tasks.length;
+        }
+        return tasks;
+    }
+
+    /**
+     * 結合しないテキスト（縦組み・回転・エリア内文字・複数行）の作業を作る
+     * @param {Object} record - テキストの記録
+     * @returns {Object} テキストの作業
+     */
+    function createStandaloneTextTask(record) {
+        var paragraphs = [];
+        var currentRuns = [];
+        var paragraphIndex = 0;
+        for (var i = 0; i < record.runs.length; i++) {
+            var run = record.runs[i];
+            var pieces = run.text.replace(/\u0003/g, "\n").split("\r");
+            for (var k = 0; k < pieces.length; k++) {
+                if (k > 0) {
+                    paragraphs.push(createParagraphSpec(currentRuns, record.paragraphs[paragraphIndex] || record.paragraphs[0], null, [], record.scale));
+                    currentRuns = [];
+                    paragraphIndex++;
+                }
+                if (pieces[k].length > 0) currentRuns.push(copyRunWithText(run, pieces[k]));
+            }
+        }
+        if (currentRuns.length > 0 || paragraphs.length === 0) {
+            paragraphs.push(createParagraphSpec(currentRuns, record.paragraphs[paragraphIndex] || record.paragraphs[0], null, [], record.scale));
+        }
+        return {
+            type: "text",
+            order: record.order,
+            paragraphs: paragraphs,
+            vertical: record.vertical,
+            angle: record.angle,
+            kind: record.kind,
+            anchor: record.anchor,
+            bounds: record.bounds,
+            areaBounds: record.areaBounds,
+            blend: record.blend,
+            align: null,
+            lineBaselines: null
+        };
+    }
+
+    /**
+     * 段落の指定を作る
+     * @param {Array} runs - 文字の並び
+     * @param {Object} paragraphAttributes - Illustrator の段落の属性
+     * @param {string|null} detectedAlign - 結合で決めた揃え（"left" など）。null なら Illustrator の値
+     * @param {Array} lineLeadings - 行ごとの行送り（pt、元の単位）。空なら文字の行送り
+     * @param {Array} scale - テキストの変形の倍率 [横, 縦]
+     * @returns {Object} 段落の指定
+     */
+    function createParagraphSpec(runs, paragraphAttributes, detectedAlign, lineLeadings, scale) {
+        var attributes = paragraphAttributes || { justification: "LEFT", leftIndent: 0, rightIndent: 0, firstLineIndent: 0, spaceBefore: 0, spaceAfter: 0 };
+        var justification = JUSTIFICATION_NAMES[attributes.justification] || "LEFT_ALIGN";
+        if (detectedAlign === "center") justification = "CENTER_ALIGN";
+        else if (detectedAlign === "right") justification = "RIGHT_ALIGN";
+        else if (detectedAlign === "justify") justification = "LEFT_JUSTIFIED";
+        else if (detectedAlign === "left") justification = "LEFT_ALIGN";
+        return {
+            runs: runs,
+            justification: justification,
+            leftIndent: attributes.leftIndent,
+            rightIndent: attributes.rightIndent,
+            firstLineIndent: attributes.firstLineIndent,
+            spaceBefore: attributes.spaceBefore,
+            spaceAfter: attributes.spaceAfter,
+            lineLeadings: lineLeadings,
+            scale: scale || [1, 1]
+        };
+    }
+
+    /**
+     * 文字の並びを、文字列だけ変えて複製する
+     * @param {Object} run - 文字の並び
+     * @param {string} text - 新しい文字列
+     * @returns {Object} 複製
+     */
+    function copyRunWithText(run, text) {
+        var copiedRun = {};
+        for (var key in run) {
+            if (run.hasOwnProperty(key)) copiedRun[key] = run[key];
+        }
+        copiedRun.text = text;
+        return copiedRun;
+    }
+
+    /**
+     * 断片を行にする。同じベースラインで、横の間隔が設定以下のものをつなぐ（結合しないときは断片ごとに1行）
+     * @param {Array} fragments - 断片
+     * @param {Object} options - オプション
+     * @returns {Array} 行 { fragments, runs, x0, x1, baseline, size, leading, order, scale }
+     */
+    function buildLines(fragments, options) {
+        var lines = [];
+        var rows = groupFragmentsByBaseline(fragments);
+        for (var r = 0; r < rows.length; r++) {
+            var currentLine = null;
+            var rowFragments = rows[r].fragments;
+            for (var i = 0; i < rowFragments.length; i++) {
+                var fragment = rowFragments[i];
+                if (currentLine && options.mergeText && canJoinOnLine(currentLine, fragment, options)) {
+                    appendFragmentToLine(currentLine, fragment, options);
+                } else {
+                    currentLine = createLine(fragment);
+                    lines.push(currentLine);
+                }
+            }
+        }
+        return lines;
+    }
+
+    /**
+     * 断片1つから行を作る
+     * @param {Object} fragment - 断片
+     * @returns {Object} 行
+     */
+    function createLine(fragment) {
+        var runs = [];
+        for (var i = 0; i < fragment.record.runs.length; i++) runs.push(fragment.record.runs[i]);
+        return {
+            fragments: [fragment],
+            runs: runs,
+            x0: fragment.x0,
+            x1: fragment.x1,
+            baseline: fragment.baseline,
+            size: fragment.size,
+            leading: getLineLeading(fragment),
+            order: fragment.record.order,
+            scale: fragment.record.scale,
+            paragraphAttributes: fragment.record.paragraphs[0]
+        };
+    }
+
+    /**
+     * 断片の行送り（Illustrator の値。無ければ文字サイズの 1.2 倍）
+     * @param {Object} fragment - 断片
+     * @returns {number} 行送り
+     */
+    function getLineLeading(fragment) {
+        var runs = fragment.record.runs;
+        var leading = 0;
+        for (var i = 0; i < runs.length; i++) leading = Math.max(leading, runs[i].leading || 0);
+        return leading > 0 ? leading * fragment.record.scale[1] : fragment.size * 1.2;
+    }
+
+    /**
+     * 断片を行の続きにつなげるか（横の間隔が設定以下で、大きく重なっていない）
+     * @param {Object} line - 行
+     * @param {Object} fragment - 断片
+     * @param {Object} options - オプション
+     * @returns {boolean} つなぐなら true
+     */
+    function canJoinOnLine(line, fragment, options) {
+        var size = Math.max(line.size, fragment.size);
+        var gap = fragment.x0 - line.x1;
+        return gap <= options.horizontalGap * size && gap >= -0.5 * size;
+    }
+
+    /**
+     * 断片を行の末尾につなぐ。「スペースを入れる」なら間隔に応じたスペースを入れる
+     * @param {Object} line - 行
+     * @param {Object} fragment - 断片
+     * @param {Object} options - オプション
+     * @returns {void}
+     */
+    function appendFragmentToLine(line, fragment, options) {
+        var gap = fragment.x0 - line.x1;
+        if (options.gapHandling === "space") {
+            var lastRun = line.runs[line.runs.length - 1];
+            var spaceText = createGapSpaces(gap, Math.max(line.size, fragment.size), lastRun.text, joinRunTexts(fragment.record.runs));
+            if (spaceText) line.runs.push(copyRunWithText(lastRun, spaceText));
+        }
+        for (var i = 0; i < fragment.record.runs.length; i++) line.runs.push(fragment.record.runs[i]);
+        line.fragments.push(fragment);
+        line.x1 = Math.max(line.x1, fragment.x1);
+        line.size = Math.max(line.size, fragment.size);
+        line.leading = Math.max(line.leading, getLineLeading(fragment));
+        line.order = Math.max(line.order, fragment.record.order);
+    }
+
+    /**
+     * 間隔の大きさに応じたスペースを返す。和文どうしは全角スペース、それ以外は半角スペース
+     * @param {number} gap - 間隔（pt）
+     * @param {number} size - 文字サイズ
+     * @param {string} beforeText - 前の文字列
+     * @param {string} afterText - 後ろの文字列
+     * @returns {string} スペース（入れないときは空文字）
+     */
+    function createGapSpaces(gap, size, beforeText, afterText) {
+        if (/\s$/.test(beforeText) || /^\s/.test(afterText)) return "";
+        var beforeCode = beforeText.charCodeAt(beforeText.length - 1);
+        var afterCode = afterText.charCodeAt(0);
+        var isWideBoth = beforeCode >= 0x3000 && afterCode >= 0x3000;
+        var count;
+        if (isWideBoth) {
+            if (gap < size * 0.5) return "";
+            count = Math.max(1, Math.round(gap / size));
+            return repeatText("　", count);
+        }
+        if (gap < size * 0.15) return "";
+        count = Math.max(1, Math.round(gap / (size * 0.27)));
+        return repeatText(" ", count);
+    }
+
+    /**
+     * 文字列を繰り返す
+     * @param {string} text - 文字列
+     * @param {number} count - 回数
+     * @returns {string} 繰り返した文字列
+     */
+    function repeatText(text, count) {
+        var parts = [];
+        for (var i = 0; i < count; i++) parts.push(text);
+        return parts.join("");
+    }
+
+    /**
+     * 行を縦に見て、揃えがそろい、縦の間隔が設定以下のものを1つの段落にまとめる
+     * @param {Array} lines - 行
+     * @param {Object} options - オプション
+     * @returns {Array} 段落 { lines, align }
+     */
+    function buildParagraphs(lines, options) {
+        var keys = [];
+        for (var i = 0; i < lines.length; i++) keys.push(sortKeyNumber(lines[i].baseline) + "\u0001" + sortKeyNumber(lines[i].x0) + "\u0001" + padNumber(i, 6));
+        keys.sort();
+        var paragraphs = [];
+        for (var k = 0; k < keys.length; k++) {
+            var line = lines[Number(keys[k].split("\u0001")[2])];
+            var bestParagraph = null;
+            var bestGap = Infinity;
+            var bestAlign = "";
+            for (var p = 0; p < paragraphs.length; p++) {
+                var paragraph = paragraphs[p];
+                var lastLine = paragraph.lines[paragraph.lines.length - 1];
+                var gap = line.baseline - lastLine.baseline;
+                if (gap <= lastLine.size * 0.5 || gap > options.verticalGap * lastLine.leading) continue;
+                if (!isSimilarSize(line.size, lastLine.size)) continue;
+                if (paragraph.lines.length >= 2 && Math.abs(gap - paragraph.lineGap) > paragraph.lineGap * 0.2) continue;
+                var align = findSharedAlignment(paragraph, line);
+                if (!align) continue;
+                if (gap < bestGap) {
+                    bestGap = gap;
+                    bestParagraph = paragraph;
+                    bestAlign = align;
+                }
+            }
+            if (bestParagraph) {
+                if (bestParagraph.lines.length === 1) bestParagraph.lineGap = bestGap;
+                bestParagraph.lines.push(line);
+                bestParagraph.align = bestAlign;
+            } else {
+                paragraphs.push({ lines: [line], align: null, lineGap: 0 });
+            }
+        }
+        for (var q = 0; q < paragraphs.length; q++) {
+            if (paragraphs[q].lines.length > 1 && paragraphs[q].align === "left" && isJustifiedParagraph(paragraphs[q])) paragraphs[q].align = "justify";
+        }
+        return paragraphs;
+    }
+
+    /**
+     * 結合しないとき、行を1行ずつの段落にする
+     * @param {Array} lines - 行
+     * @returns {Array} 段落
+     */
+    function wrapLinesAsParagraphs(lines) {
+        var paragraphs = [];
+        for (var i = 0; i < lines.length; i++) paragraphs.push({ lines: [lines[i]], align: null, lineGap: 0 });
+        return paragraphs;
+    }
+
+    /**
+     * 文字サイズが近いか（大きいほうが小さいほうの 1.2 倍以内）
+     * @param {number} firstSize - 文字サイズ
+     * @param {number} secondSize - 文字サイズ
+     * @returns {boolean} 近ければ true
+     */
+    function isSimilarSize(firstSize, secondSize) {
+        return Math.max(firstSize, secondSize) <= Math.min(firstSize, secondSize) * 1.2;
+    }
+
+    /**
+     * 段落の最後の行と新しい行で、揃えがそろっているかを調べる
+     * @param {Object} paragraph - 段落
+     * @param {Object} line - 新しい行
+     * @returns {string} "left" / "center" / "right"。そろわなければ空文字
+     */
+    function findSharedAlignment(paragraph, line) {
+        var lastLine = paragraph.lines[paragraph.lines.length - 1];
+        var tolerance = Math.max(1, Math.min(line.size, lastLine.size) * 0.3);
+        var isLeft = Math.abs(line.x0 - lastLine.x0) <= tolerance;
+        var isRight = Math.abs(line.x1 - lastLine.x1) <= tolerance;
+        var isCenter = Math.abs((line.x0 + line.x1) / 2 - (lastLine.x0 + lastLine.x1) / 2) <= tolerance;
+        if (paragraph.align === "left" || paragraph.align === "justify") return isLeft ? "left" : "";
+        if (paragraph.align === "center") return isCenter ? "center" : "";
+        if (paragraph.align === "right") return isRight ? "right" : "";
+        if (isLeft) return "left";
+        if (isCenter) return "center";
+        if (isRight) return "right";
+        return "";
+    }
+
+    /**
+     * 最後の行を除くすべての行の右端がそろっていれば均等配置とみなす（3行以上）
+     * @param {Object} paragraph - 段落
+     * @returns {boolean} 均等配置なら true
+     */
+    function isJustifiedParagraph(paragraph) {
+        var lines = paragraph.lines;
+        if (lines.length < 3) return false;
+        var tolerance = Math.max(1, lines[0].size * 0.3);
+        for (var i = 1; i < lines.length - 1; i++) {
+            if (Math.abs(lines[i].x1 - lines[0].x1) > tolerance) return false;
+        }
+        return lines[lines.length - 1].x1 < lines[0].x1 - tolerance;
+    }
+
+    /**
+     * 結合した段落から作業を作る（行は強制改行でつなぐ）
+     * @param {Object} paragraph - 段落
+     * @returns {Object} テキストの作業
+     */
+    function createMergedTextTask(paragraph) {
+        var runs = [];
+        var lineLeadings = [];
+        var lineBaselines = [];
+        var x0 = Infinity;
+        var x1 = -Infinity;
+        var order = 0;
+        for (var i = 0; i < paragraph.lines.length; i++) {
+            var line = paragraph.lines[i];
+            if (i > 0) {
+                var previousRun = runs[runs.length - 1];
+                runs.push(copyRunWithText(previousRun, "\n"));
+            }
+            for (var r = 0; r < line.runs.length; r++) runs.push(line.runs[r]);
+            lineBaselines.push(line.baseline);
+            lineLeadings.push(i > 0 ? line.baseline - paragraph.lines[i - 1].baseline : 0);
+            x0 = Math.min(x0, line.x0);
+            x1 = Math.max(x1, line.x1);
+            order = Math.max(order, line.order);
+        }
+        if (lineLeadings.length > 1) lineLeadings[0] = lineLeadings[1];
+        else lineLeadings[0] = paragraph.lines[0].leading;
+        var firstLine = paragraph.lines[0];
+        return {
+            type: "text",
+            order: order,
+            paragraphs: [createParagraphSpec(runs, firstLine.paragraphAttributes, paragraph.align, lineLeadings, firstLine.scale)],
+            vertical: false,
+            angle: 0,
+            kind: "POINTTEXT",
+            anchor: [x0, firstLine.baseline],
+            bounds: [x0, firstLine.baseline - firstLine.size, x1, paragraph.lines[paragraph.lines.length - 1].baseline + firstLine.size * 0.3],
+            areaBounds: null,
+            blend: "NORMAL",
+            align: paragraph.align || "left",
+            lineBaselines: lineBaselines,
+            x0: x0,
+            x1: x1
+        };
+    }
+
+    /**
+     * 作業を重なり順（背面から）に並べる
+     * @param {Array} tasks - 作業
+     * @returns {Array} 並べた作業
+     */
+    function sortByOrder(tasks) {
+        var keys = [];
+        for (var i = 0; i < tasks.length; i++) keys.push(padNumber(tasks[i].order, 8) + "\u0001" + padNumber(i, 8));
+        keys.sort();
+        var sorted = [];
+        for (var k = 0; k < keys.length; k++) sorted.push(tasks[Number(keys[k].split("\u0001")[1])]);
+        return sorted;
+    }
+
+    // =========================================
+    // 再構築 / Rebuilding
+    // =========================================
+
+    /**
+     * 作業の一覧から InDesign のオブジェクトを作り、重なり順・グループ・元のフレームを整える
+     * @param {Object} buildPlan - prepareBuildPlan() の戻り値
+     * @param {Object} target - 対象
+     * @param {Object} options - オプション
+     * @param {Object} progress - 進捗
+     * @param {Object} report - 結果
+     * @returns {void}
+     */
+    function rebuildObjects(buildPlan, target, options, progress, report) {
+        var doc = target.doc;
+        var savedSettings = saveMeasurementSettings(doc);
+        var savedRedraw = app.scriptPreferences.enableRedraw;
+        app.scriptPreferences.enableRedraw = false;
+        try {
+            applyPointSettings(doc);
+            var context = createBuildContext(buildPlan, target, report);
+            report.positionMode = context.mapping.mode;
+            report.positionOffset = context.mapping.offsetSize;
+            var tasks = buildPlan.tasks;
+            for (var i = 0; i < tasks.length; i++) {
+                if (i % 5 === 0) progress.update(getLabel("progress.rebuilding", { current: i + 1, total: tasks.length }), i / tasks.length);
+                try {
+                    var createdItem = buildTask(tasks[i], context);
+                    if (createdItem) context.created.push(createdItem);
+                } catch (buildError) {
+                    report.counts.errors++;
+                    if (!report.firstError) report.firstError = String(buildError) + (buildError.line ? " (line " + buildError.line + ")" : "");
+                }
+            }
+            progress.update(getLabel("progress.finishing"), 1);
+            context.fontResolver.save();
+            finishCreatedItems(context, target, options, report);
+        } finally {
+            restoreMeasurementSettings(doc, savedSettings);
+            app.scriptPreferences.enableRedraw = savedRedraw;
+        }
+    }
+
+    /**
+     * 単位・定規の設定を控える
+     * @param {Document} doc - ドキュメント
+     * @returns {Object} 控え
+     */
+    function saveMeasurementSettings(doc) {
+        var viewPreferences = doc.viewPreferences;
+        return {
+            horizontal: viewPreferences.horizontalMeasurementUnits,
+            vertical: viewPreferences.verticalMeasurementUnits,
+            typographic: viewPreferences.typographicMeasurementUnits,
+            textSize: viewPreferences.textSizeMeasurementUnits,
+            stroke: viewPreferences.strokeMeasurementUnits,
+            rulerOrigin: viewPreferences.rulerOrigin,
+            zeroPoint: doc.zeroPoint
+        };
+    }
+
+    /**
+     * 単位を pt、定規の原点をスプレッドの左上にする（geometricBounds と行の位置を同じ座標で扱うため）
+     * @param {Document} doc - ドキュメント
+     * @returns {void}
+     */
+    function applyPointSettings(doc) {
+        var viewPreferences = doc.viewPreferences;
+        viewPreferences.horizontalMeasurementUnits = MeasurementUnits.POINTS;
+        viewPreferences.verticalMeasurementUnits = MeasurementUnits.POINTS;
+        viewPreferences.typographicMeasurementUnits = MeasurementUnits.POINTS;
+        viewPreferences.textSizeMeasurementUnits = MeasurementUnits.POINTS;
+        viewPreferences.strokeMeasurementUnits = MeasurementUnits.POINTS;
+        viewPreferences.rulerOrigin = RulerOrigin.SPREAD_ORIGIN;
+        doc.zeroPoint = [0, 0];
+    }
+
+    /**
+     * 単位・定規の設定を戻す
+     * @param {Document} doc - ドキュメント
+     * @param {Object} savedSettings - 控え
+     * @returns {void}
+     */
+    function restoreMeasurementSettings(doc, savedSettings) {
+        var viewPreferences = doc.viewPreferences;
+        viewPreferences.horizontalMeasurementUnits = savedSettings.horizontal;
+        viewPreferences.verticalMeasurementUnits = savedSettings.vertical;
+        viewPreferences.typographicMeasurementUnits = savedSettings.typographic;
+        viewPreferences.textSizeMeasurementUnits = savedSettings.textSize;
+        viewPreferences.strokeMeasurementUnits = savedSettings.stroke;
+        viewPreferences.rulerOrigin = savedSettings.rulerOrigin;
+        doc.zeroPoint = savedSettings.zeroPoint;
+    }
+
+    /**
+     * 再構築に使う値をまとめる
+     * @param {Object} buildPlan - 作業の一覧
+     * @param {Object} target - 対象
+     * @param {Object} report - 結果
+     * @returns {Object} 再構築の文脈
+     */
+    function createBuildContext(buildPlan, target, report) {
+        var doc = target.doc;
+        return {
+            doc: doc,
+            spread: target.spread,
+            layer: target.layer,
+            report: report,
+            mapping: computeMapping(target, buildPlan.extraction),
+            noneObjectStyle: doc.objectStyles.item("$ID/[None]"),
+            noneSwatch: doc.swatches.itemByName("None"),
+            noParagraphStyle: doc.paragraphStyles.item("$ID/[No paragraph style]"),
+            paragraphStyleGroup: getStyleGroup(doc.paragraphStyleGroups, SCRIPT_NAME),
+            characterStyleGroup: getStyleGroup(doc.characterStyleGroups, SCRIPT_NAME),
+            styleCache: {},
+            swatchCache: {},
+            spotToProcess: {},
+            fontResolver: createFontResolver(report),
+            created: []
+        };
+    }
+
+    /**
+     * スクリプト名のスタイルグループを返す（なければ作る）
+     * @param {Object} groupCollection - paragraphStyleGroups / characterStyleGroups
+     * @param {string} groupName - グループ名
+     * @returns {Object} スタイルグループ
+     */
+    function getStyleGroup(groupCollection, groupName) {
+        var styleGroup = groupCollection.itemByName(groupName);
+        if (styleGroup.isValid) return styleGroup;
+        return groupCollection.add({ name: groupName });
+    }
+
+    /**
+     * Illustrator のページの座標（左上が原点、pt）を、InDesign のスプレッドの座標に換える値を決める。
+     * 配置ボックスの大きさがトリミングと異なるときは、中身の範囲か中央に合わせる
+     * @param {Object} target - 対象
+     * @param {Object} extraction - Illustrator の結果
+     * @returns {Object} { left, top, scaleX, scaleY, originX, originY, mode, offsetSize }
+     */
+    function computeMapping(target, extraction) {
+        var graphicBounds = target.graphic.geometricBounds;
+        var scaleX = Math.abs(target.graphic.horizontalScale) / 100;
+        var scaleY = Math.abs(target.graphic.verticalScale) / 100;
+        var placedWidth = (graphicBounds[3] - graphicBounds[1]) / scaleX;
+        var placedHeight = (graphicBounds[2] - graphicBounds[0]) / scaleY;
+        var artboardWidth = extraction.artboard[0];
+        var artboardHeight = extraction.artboard[1];
+        var mapping = { left: graphicBounds[1], top: graphicBounds[0], scaleX: scaleX, scaleY: scaleY, originX: 0, originY: 0, mode: "exact", offsetSize: 0 };
+        var widthDifference = placedWidth - artboardWidth;
+        var heightDifference = placedHeight - artboardHeight;
+        mapping.offsetSize = Math.round(Math.max(Math.abs(widthDifference), Math.abs(heightDifference)) * 10) / 10;
+        if (Math.abs(widthDifference) <= SAME_SIZE_TOLERANCE && Math.abs(heightDifference) <= SAME_SIZE_TOLERANCE) return mapping;
+        var contentBounds = extraction.contentBounds;
+        if (contentBounds) {
+            var clippedBounds = [Math.max(contentBounds[0], 0), Math.max(contentBounds[1], 0), Math.min(contentBounds[2], artboardWidth), Math.min(contentBounds[3], artboardHeight)];
+            if (Math.abs(placedWidth - (clippedBounds[2] - clippedBounds[0])) <= CONTENT_FIT_TOLERANCE &&
+                Math.abs(placedHeight - (clippedBounds[3] - clippedBounds[1])) <= CONTENT_FIT_TOLERANCE) {
+                mapping.originX = clippedBounds[0];
+                mapping.originY = clippedBounds[1];
+                mapping.mode = "content";
+                return mapping;
+            }
+        }
+        if (mapping.offsetSize >= LARGE_OFFSET_LIMIT) {
+            mapping.mode = "none";
+            return mapping;
+        }
+        mapping.originX = (artboardWidth - placedWidth) / 2;
+        mapping.originY = (artboardHeight - placedHeight) / 2;
+        mapping.mode = "center";
+        return mapping;
+    }
+
+    /**
+     * Illustrator の座標の点を InDesign の座標にする
+     * @param {Object} mapping - computeMapping() の戻り値
+     * @param {Array} point - [x, y]
+     * @returns {Array} [x, y]
+     */
+    function mapPoint(mapping, point) {
+        return [mapping.left + (point[0] - mapping.originX) * mapping.scaleX, mapping.top + (point[1] - mapping.originY) * mapping.scaleY];
+    }
+
+    /**
+     * Illustrator の範囲 [左, 上, 右, 下] を InDesign の geometricBounds [上, 左, 下, 右] にする
+     * @param {Object} mapping - computeMapping() の戻り値
+     * @param {Array} bounds - [左, 上, 右, 下]
+     * @returns {Array} [上, 左, 下, 右]
+     */
+    function mapBounds(mapping, bounds) {
+        var topLeft = mapPoint(mapping, [bounds[0], bounds[1]]);
+        var bottomRight = mapPoint(mapping, [bounds[2], bounds[3]]);
+        return [topLeft[1], topLeft[0], bottomRight[1], bottomRight[0]];
+    }
+
+    /**
+     * 作業1つを InDesign のオブジェクトにする
+     * @param {Object} task - 作業
+     * @param {Object} context - 再構築の文脈
+     * @returns {PageItem|null} 作ったオブジェクト
+     */
+    function buildTask(task, context) {
+        if (task.type === "path") {
+            var pathItem = buildPath(task, context);
+            context.report.counts.paths++;
+            return pathItem;
+        }
+        if (task.type === "image") {
+            var imageFrame = buildImage(task, context);
+            context.report.counts.images++;
+            if (task.reason) context.report.counts.rasterized++;
+            return imageFrame;
+        }
+        if (task.type === "text") {
+            var textFrame = buildText(task, context);
+            context.report.counts.texts++;
+            return textFrame;
+        }
+        return null;
+    }
+
+    /**
+     * 作ったオブジェクトに［なし］のオブジェクトスタイルを当て、塗りと線を［なし］にする
+     * @param {PageItem} pageItem - オブジェクト
+     * @param {Object} context - 再構築の文脈
+     * @returns {void}
+     */
+    function resetItemStyle(pageItem, context) {
+        pageItem.applyObjectStyle(context.noneObjectStyle, true, true);
+        pageItem.fillColor = context.noneSwatch;
+        pageItem.strokeColor = context.noneSwatch;
+    }
+
+    /**
+     * 輪郭の点を InDesign の entirePath の形にする
+     * @param {Object} subpath - { points: [[左方向点, アンカー, 右方向点], …], closed }
+     * @param {Object} mapping - 座標の換算
+     * @returns {Array} entirePath
+     */
+    function toEntirePath(subpath, mapping) {
+        var entirePath = [];
+        for (var i = 0; i < subpath.points.length; i++) {
+            var point = subpath.points[i];
+            entirePath.push([mapPoint(mapping, point[0]), mapPoint(mapping, point[1]), mapPoint(mapping, point[2])]);
+        }
+        return entirePath;
+    }
+
+    /**
+     * ポリゴンに輪郭（複合パスなら複数）を入れる
+     * @param {Polygon} polygon - ポリゴン
+     * @param {Array} subpaths - 輪郭
+     * @param {Object} mapping - 座標の換算
+     * @param {boolean} [evenOdd] - 偶奇規則の塗りか
+     * @returns {void}
+     */
+    function setPolygonPaths(polygon, subpaths, mapping, evenOdd) {
+        if (evenOdd) subpaths = orientForEvenOdd(subpaths);
+        var pathCount = 0;
+        for (var i = 0; i < subpaths.length; i++) {
+            if (subpaths[i].points.length < 2) continue;
+            var path = pathCount === 0 ? polygon.paths[0] : polygon.paths.add();
+            path.entirePath = toEntirePath(subpaths[i], mapping);
+            path.pathType = subpaths[i].closed ? PathType.CLOSED_PATH : PathType.OPEN_PATH;
+            pathCount++;
+        }
+        if (pathCount === 0) throw new Error("Empty path");
+    }
+
+    /**
+     * 偶奇規則の複合パスの向きをそろえる。InDesign は非ゼロ規則なので、
+     * ほかの輪郭に囲まれた数が奇数の輪郭を、偶数のものと逆向きにして穴にする
+     * @param {Array} subpaths - 輪郭
+     * @returns {Array} 向きをそろえた輪郭
+     */
+    function orientForEvenOdd(subpaths) {
+        var oriented = [];
+        for (var i = 0; i < subpaths.length; i++) {
+            var points = subpaths[i].points;
+            if (points.length < 3) {
+                oriented.push(subpaths[i]);
+                continue;
+            }
+            var depth = 0;
+            for (var j = 0; j < subpaths.length; j++) {
+                if (j !== i && subpaths[j].points.length >= 3 && isPointInAnchors(points[0][1], subpaths[j].points)) depth++;
+            }
+            var wantPositive = depth % 2 === 0;
+            if ((getSignedArea(points) > 0) !== wantPositive) oriented.push(reverseSubpath(subpaths[i]));
+            else oriented.push(subpaths[i]);
+        }
+        return oriented;
+    }
+
+    /**
+     * アンカーを結んだ多角形の符号付き面積
+     * @param {Array} points - [[左方向点, アンカー, 右方向点], …]
+     * @returns {number} 面積（向きで符号が変わる）
+     */
+    function getSignedArea(points) {
+        var area = 0;
+        for (var i = 0; i < points.length; i++) {
+            var current = points[i][1];
+            var next = points[(i + 1) % points.length][1];
+            area += current[0] * next[1] - next[0] * current[1];
+        }
+        return area / 2;
+    }
+
+    /**
+     * 点がアンカーを結んだ多角形の中にあるか
+     * @param {Array} point - [x, y]
+     * @param {Array} points - [[左方向点, アンカー, 右方向点], …]
+     * @returns {boolean} 中にあれば true
+     */
+    function isPointInAnchors(point, points) {
+        var inside = false;
+        for (var i = 0, j = points.length - 1; i < points.length; j = i++) {
+            var a = points[i][1];
+            var b = points[j][1];
+            if ((a[1] > point[1]) !== (b[1] > point[1]) && point[0] < (b[0] - a[0]) * (point[1] - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
+        }
+        return inside;
+    }
+
+    /**
+     * 輪郭の向きを逆にする（方向点の左右も入れ替える）
+     * @param {Object} subpath - { points, closed }
+     * @returns {Object} 逆向きの輪郭
+     */
+    function reverseSubpath(subpath) {
+        var reversed = [];
+        for (var i = subpath.points.length - 1; i >= 0; i--) {
+            var point = subpath.points[i];
+            reversed.push([point[2], point[1], point[0]]);
+        }
+        return { points: reversed, closed: subpath.closed };
+    }
+
+    /**
+     * クリッピングマスクの形のフレームを作る
+     * @param {Object} mask - { subpaths }
+     * @param {Object} context - 再構築の文脈
+     * @returns {Polygon} フレーム
+     */
+    function createMaskFrame(mask, context) {
+        var maskFrame = context.spread.polygons.add(context.layer);
+        resetItemStyle(maskFrame, context);
+        setPolygonPaths(maskFrame, mask.subpaths, context.mapping);
+        return maskFrame;
+    }
+
+    /**
+     * パス（複合パスを含む）を作る。クリッピングマスクがあれば、マスクの形のフレームの中に作る
+     * @param {Object} task - パスの作業
+     * @param {Object} context - 再構築の文脈
+     * @returns {PageItem} 作ったオブジェクト
+     */
+    function buildPath(task, context) {
+        var maskFrame = task.clip ? createMaskFrame(task.clip, context) : null;
+        var polygon = maskFrame ? maskFrame.polygons.add() : context.spread.polygons.add(context.layer);
+        resetItemStyle(polygon, context);
+        setPolygonPaths(polygon, task.subpaths, context.mapping, task.evenOdd);
+        applyPaint(polygon, task.paint, context);
+        return maskFrame || polygon;
+    }
+
+    /**
+     * 塗り・線・描画モードを当てる
+     * @param {PageItem} pageItem - オブジェクト
+     * @param {Object} paint - Illustrator の塗りと線
+     * @param {Object} context - 再構築の文脈
+     * @returns {void}
+     */
+    function applyPaint(pageItem, paint, context) {
+        if (paint.fill) applyColor(pageItem, "fill", paint.fill, context);
+        if (paint.stroke) {
+            applyColor(pageItem, "stroke", paint.stroke, context);
+            pageItem.strokeWeight = paint.strokeWidth * (context.mapping.scaleX + context.mapping.scaleY) / 2;
+            pageItem.strokeAlignment = StrokeAlignment.CENTER_ALIGNMENT;
+            if (paint.cap === "ROUNDENDCAP") pageItem.endCap = EndCap.ROUND_END_CAP;
+            else if (paint.cap === "PROJECTINGENDCAP") pageItem.endCap = EndCap.PROJECTING_END_CAP;
+            else pageItem.endCap = EndCap.BUTT_END_CAP;
+            if (paint.join === "ROUNDENDJOIN") pageItem.endJoin = EndJoin.ROUND_END_JOIN;
+            else if (paint.join === "BEVELENDJOIN") pageItem.endJoin = EndJoin.BEVEL_END_JOIN;
+            else pageItem.endJoin = EndJoin.MITER_END_JOIN;
+            pageItem.miterLimit = Math.max(MIN_MITER_LIMIT, Math.min(MAX_MITER_LIMIT, paint.miter));
+            if (paint.dashes.length > 0) applyDashes(pageItem, paint.dashes, context);
+        } else {
+            pageItem.strokeWeight = 0;
+        }
+        applyBlendMode(pageItem, paint.blend);
+    }
+
+    /**
+     * 破線を当てる（線種を破線にして、線分と間隔を入れる）
+     * @param {PageItem} pageItem - オブジェクト
+     * @param {Array} dashes - 線分と間隔（pt）
+     * @param {Object} context - 再構築の文脈
+     * @returns {void}
+     */
+    function applyDashes(pageItem, dashes, context) {
+        var scale = (context.mapping.scaleX + context.mapping.scaleY) / 2;
+        var dashAndGap = [];
+        for (var i = 0; i < dashes.length; i++) dashAndGap.push(dashes[i] * scale);
+        if (dashAndGap.length % 2 === 1) dashAndGap = dashAndGap.concat(dashAndGap);
+        pageItem.strokeType = context.doc.strokeStyles.item("$ID/Dashed");
+        pageItem.strokeDashAndGap = dashAndGap.slice(0, 12);
+        /* Illustrator の破線は角で調整しない / Illustrator does not adjust dashes at corners */
+        pageItem.strokeCornerAdjustment = StrokeCornerAdjustment.NONE;
+    }
+
+    /**
+     * 描画モードを当てる
+     * @param {PageItem} pageItem - オブジェクト
+     * @param {string} blendName - Illustrator の描画モードの名前（"MULTIPLY" など）
+     * @returns {void}
+     */
+    function applyBlendMode(pageItem, blendName) {
+        if (!blendName || blendName === "NORMAL") return;
+        var inDesignName = BLEND_MODE_NAMES[blendName];
+        if (inDesignName && BlendMode[inDesignName]) pageItem.transparencySettings.blendingSettings.blendMode = BlendMode[inDesignName];
+    }
+
+    /**
+     * 塗りか線にカラーを当てる（グラデーションはグラデーションスウォッチを作って、角度・長さを合わせる）
+     * @param {PageItem} pageItem - オブジェクト
+     * @param {string} paintKind - "fill" / "stroke"
+     * @param {Object} colorDescription - Illustrator のカラー
+     * @param {Object} context - 再構築の文脈
+     * @returns {void}
+     */
+    function applyColor(pageItem, paintKind, colorDescription, context) {
+        if (colorDescription.space === "GRADIENT") {
+            pageItem[paintKind + "Color"] = getGradientSwatch(colorDescription, context);
+            applyGradientGeometry(pageItem, paintKind, colorDescription, context);
+            return;
+        }
+        var swatchInfo = getColorSwatch(colorDescription, context);
+        pageItem[paintKind + "Color"] = swatchInfo.swatch;
+        if (swatchInfo.tint < 100) pageItem[paintKind + "Tint"] = swatchInfo.tint;
+    }
+
+    /**
+     * Illustrator のカラーに当たるスウォッチと濃淡を返す（なければプロセスカラーを作る）。
+     * スポットカラーは、同じ名前のスウォッチがドキュメントにあるときだけ使う
+     * @param {Object} colorDescription - Illustrator のカラー
+     * @param {Object} context - 再構築の文脈
+     * @returns {{swatch: Swatch, tint: number}} スウォッチと濃淡
+     */
+    function getColorSwatch(colorDescription, context) {
+        if (!colorDescription) return { swatch: context.noneSwatch, tint: 100 };
+        if (colorDescription.space === "SPOT") {
+            var spotSwatch = context.doc.swatches.itemByName(colorDescription.name);
+            if (spotSwatch.isValid) return { swatch: spotSwatch, tint: colorDescription.tint };
+            context.spotToProcess[colorDescription.name] = true;
+            return { swatch: getProcessColor(applyTintToColor(colorDescription.base, colorDescription.tint), context), tint: 100 };
+        }
+        return { swatch: getProcessColor(colorDescription, context), tint: 100 };
+    }
+
+    /**
+     * スポットカラーの濃淡を、元のカラーの値に掛けたプロセスカラーにする
+     * @param {Object} baseColor - スポットカラーの元のカラー
+     * @param {number} tint - 濃淡（%）
+     * @returns {Object} カラー
+     */
+    function applyTintToColor(baseColor, tint) {
+        var ratio = tint / 100;
+        if (!baseColor) return { space: "CMYK", values: [0, 0, 0, 100 * ratio] };
+        var values = [];
+        var i;
+        if (baseColor.space === "RGB") {
+            for (i = 0; i < 3; i++) values.push(255 - (255 - baseColor.values[i]) * ratio);
+        } else if (baseColor.space === "LAB") {
+            values = [100 - (100 - baseColor.values[0]) * ratio, baseColor.values[1] * ratio, baseColor.values[2] * ratio];
+        } else {
+            for (i = 0; i < baseColor.values.length; i++) values.push(baseColor.values[i] * ratio);
+        }
+        return { space: baseColor.space, values: values };
+    }
+
+    /**
+     * プロセスカラーのスウォッチを返す（同じ値の名前のものがあれば使い、なければ作る）
+     * @param {Object} colorDescription - カラー（RGB / CMYK / GRAY / LAB）
+     * @param {Object} context - 再構築の文脈
+     * @returns {Color} スウォッチ
+     */
+    function getProcessColor(colorDescription, context) {
+        var space;
+        var values;
+        var name;
+        var v = colorDescription.values;
+        if (colorDescription.space === "RGB") {
+            values = [Math.round(v[0]), Math.round(v[1]), Math.round(v[2])];
+            space = ColorSpace.RGB;
+            name = "R=" + values[0] + " G=" + values[1] + " B=" + values[2];
+        } else if (colorDescription.space === "LAB") {
+            values = [roundTo(v[0], 1), roundTo(v[1], 1), roundTo(v[2], 1)];
+            space = ColorSpace.LAB;
+            name = "L=" + values[0] + " a=" + values[1] + " b=" + values[2];
+        } else {
+            values = colorDescription.space === "GRAY" ? [0, 0, 0, roundTo(v[0], 1)] : [roundTo(v[0], 1), roundTo(v[1], 1), roundTo(v[2], 1), roundTo(v[3], 1)];
+            space = ColorSpace.CMYK;
+            name = "C=" + values[0] + " M=" + values[1] + " Y=" + values[2] + " K=" + values[3];
+        }
+        if (context.swatchCache[name]) return context.swatchCache[name];
+        var color = context.doc.colors.itemByName(name);
+        if (!color.isValid) color = context.doc.colors.add({ name: name, model: ColorModel.PROCESS, space: space, colorValue: values });
+        context.swatchCache[name] = color;
+        return color;
+    }
+
+    /**
+     * 小数点以下の桁で丸める
+     * @param {number} value - 数値
+     * @param {number} digits - 桁数
+     * @returns {number} 丸めた数値
+     */
+    function roundTo(value, digits) {
+        var factor = Math.pow(10, digits);
+        return Math.round(value * factor) / factor;
+    }
+
+    /**
+     * グラデーションスウォッチを作る（同じ中身のものは使い回す）
+     * @param {Object} gradientDescription - Illustrator のグラデーション
+     * @param {Object} context - 再構築の文脈
+     * @returns {Gradient} グラデーションスウォッチ
+     */
+    function getGradientSwatch(gradientDescription, context) {
+        var cacheKey = "gradient:" + serializeToSource({ type: gradientDescription.gradientType, stops: gradientDescription.stops });
+        if (context.swatchCache[cacheKey]) return context.swatchCache[cacheKey];
+        var gradientName = getUniqueName(context.doc.gradients, SCRIPT_NAME + " Gradient");
+        var gradient = context.doc.gradients.add({ name: gradientName, type: gradientDescription.gradientType === "RADIAL" ? GradientType.RADIAL : GradientType.LINEAR });
+        var stops = gradientDescription.stops;
+        while (gradient.gradientStops.length < stops.length) gradient.gradientStops.add();
+        for (var i = 0; i < stops.length; i++) {
+            var gradientStop = gradient.gradientStops[i];
+            var swatchInfo = getColorSwatch(stops[i].color, context);
+            gradientStop.stopColor = swatchInfo.tint < 100 ? getTintSwatch(swatchInfo.swatch, swatchInfo.tint, context) : swatchInfo.swatch;
+            gradientStop.location = Math.max(0, Math.min(100, stops[i].ramp));
+            /* InDesign の中間点は前の分岐点との間、Illustrator は次の分岐点との間 / InDesign's midpoint is toward the previous stop */
+            if (i > 0) gradientStop.midpoint = Math.max(13, Math.min(87, stops[i - 1].mid));
+        }
+        context.swatchCache[cacheKey] = gradient;
+        return gradient;
+    }
+
+    /**
+     * 濃淡スウォッチを返す（なければ作る）
+     * @param {Swatch} baseSwatch - 元のスウォッチ
+     * @param {number} tint - 濃淡（%）
+     * @param {Object} context - 再構築の文脈
+     * @returns {Tint} 濃淡スウォッチ
+     */
+    function getTintSwatch(baseSwatch, tint, context) {
+        var tintValue = roundTo(tint, 1);
+        var cacheKey = "tint:" + baseSwatch.name + ":" + tintValue;
+        if (context.swatchCache[cacheKey]) return context.swatchCache[cacheKey];
+        var tintSwatch = context.doc.tints.add(baseSwatch, { tintValue: tintValue });
+        context.swatchCache[cacheKey] = tintSwatch;
+        return tintSwatch;
+    }
+
+    /**
+     * コレクションの中で重ならない名前を返す（「名前」「名前 2」…）
+     * @param {Object} collection - スウォッチなどのコレクション
+     * @param {string} baseName - 元の名前
+     * @returns {string} 名前
+     */
+    function getUniqueName(collection, baseName) {
+        var candidate = baseName;
+        var counter = 2;
+        while (collection.itemByName(candidate).isValid) {
+            candidate = baseName + " " + counter;
+            counter++;
+        }
+        return candidate;
+    }
+
+    /**
+     * グラデーションの始点・長さ・角度を合わせる
+     * @param {PageItem} pageItem - オブジェクト
+     * @param {string} paintKind - "fill" / "stroke"
+     * @param {Object} gradientDescription - Illustrator のグラデーション
+     * @param {Object} context - 再構築の文脈
+     * @returns {void}
+     */
+    function applyGradientGeometry(pageItem, paintKind, gradientDescription, context) {
+        var geometry = getGradientGeometry(gradientDescription, context.mapping);
+        var prefix = paintKind === "fill" ? "gradientFill" : "gradientStroke";
+        pageItem[prefix + "Start"] = geometry.start;
+        pageItem[prefix + "Length"] = geometry.length;
+        pageItem[prefix + "Angle"] = geometry.angle;
+    }
+
+    /**
+     * Illustrator のグラデーション（行列で変形した始点・終点）から、InDesign の始点・長さ・角度を求める
+     * @param {Object} gradientDescription - Illustrator のグラデーション
+     * @param {Object} mapping - 座標の換算
+     * @returns {{start: Array, length: number, angle: number}} 始点・長さ・角度
+     */
+    function getGradientGeometry(gradientDescription, mapping) {
+        var start = mapPoint(mapping, gradientDescription.start);
+        var end = mapPoint(mapping, gradientDescription.end);
+        var deltaX = end[0] - start[0];
+        var deltaY = end[1] - start[1];
+        var length = Math.sqrt(deltaX * deltaX + deltaY * deltaY);
+        if (gradientDescription.gradientType === "RADIAL") {
+            /* 縦横比が異なる円形は、2つの半径の相乗平均にする / For an elliptical radial, use the geometric mean of the two radii */
+            var side = mapPoint(mapping, gradientDescription.side);
+            var sideX = side[0] - start[0];
+            var sideY = side[1] - start[1];
+            length = Math.sqrt(length * Math.sqrt(sideX * sideX + sideY * sideY));
+        }
+        return {
+            start: start,
+            length: length,
+            /* InDesign の角度は反時計回り（y は下向き）/ InDesign angles are counterclockwise (y down) */
+            angle: Math.atan2(-deltaY, deltaX) * 180 / Math.PI
+        };
+    }
+
+    /**
+     * 画像（PDF の中の画像・画像にしたもの）を配置する。クリッピングマスクがあれば、マスクの形のフレームに入れる
+     * @param {Object} task - 画像の作業
+     * @param {Object} context - 再構築の文脈
+     * @returns {PageItem} フレーム
+     */
+    function buildImage(task, context) {
+        var imageBounds = mapBounds(context.mapping, task.bounds);
+        var frame;
+        if (task.clip) {
+            frame = createMaskFrame(task.clip, context);
+        } else {
+            frame = context.spread.rectangles.add(context.layer);
+            resetItemStyle(frame, context);
+            frame.geometricBounds = imageBounds;
+        }
+        var placedGraphic = frame.place(new File(task.file))[0];
+        placedGraphic.geometricBounds = imageBounds;
+        applyBlendMode(frame, task.blend);
+        return frame;
+    }
+
+    // =========================================
+    // テキストの再構築 / Rebuilding text
+    // =========================================
+
+    /**
+     * テキストフレームを作る。行の位置を元のベースラインと左端（揃えの側）に合わせ、あふれたら少しずつ広げる
+     * @param {Object} task - テキストの作業
+     * @param {Object} context - 再構築の文脈
+     * @returns {TextFrame} テキストフレーム
+     */
+    function buildText(task, context) {
+        var mapping = context.mapping;
+        var frame = context.spread.textFrames.add(context.layer);
+        resetItemStyle(frame, context);
+        var framePreferences = frame.textFramePreferences;
+        framePreferences.insetSpacing = [0, 0, 0, 0];
+        framePreferences.firstBaselineOffset = FirstBaseline.ASCENT_OFFSET;
+        framePreferences.autoSizingType = AutoSizingTypeEnum.OFF;
+        framePreferences.verticalJustification = VerticalJustification.TOP_ALIGN;
+        framePreferences.ignoreWrap = true;
+        frame.geometricBounds = getInitialTextBounds(task, mapping);
+        if (task.vertical) frame.parentStory.storyPreferences.storyOrientation = StoryHorizontalOrVertical.VERTICAL;
+
+        fillTextFrame(frame, task, context);
+        var isRotated = Math.abs(task.angle) > 0.05 && task.anchor;
+        if (task.kind !== "AREATEXT") {
+            resolveOverflow(frame, task, context);
+            if (isRotated) rotateAroundAnchor(frame, task, mapping);
+            else if (!task.vertical) alignFirstLine(frame, task, mapping);
+        }
+        if (frame.overflows) context.report.counts.overflow++;
+        applyBlendMode(frame, task.blend);
+        return frame;
+    }
+
+    /**
+     * テキストフレームの最初の大きさ（広げすぎず、あふれにくい大きさ）を決める
+     * @param {Object} task - テキストの作業
+     * @param {Object} mapping - 座標の換算
+     * @returns {Array} geometricBounds
+     */
+    function getInitialTextBounds(task, mapping) {
+        if (task.kind === "AREATEXT" && task.areaBounds) return mapBounds(mapping, task.areaBounds);
+        var size = getLargestSize(task.paragraphs[0].runs.length ? task.paragraphs[0].runs : [{ size: 12 }]) * mapping.scaleY * task.paragraphs[0].scale[1];
+        var bounds = task.bounds;
+        if (task.vertical || Math.abs(task.angle) > 0.05) {
+            if (Math.abs(task.angle) > 0.05 && task.anchor) {
+                /* 回転は後で当てるので、回転していない形で作る / Build unrotated; rotation comes later */
+                var width = estimateTextWidth(task) * mapping.scaleX;
+                var anchor = mapPoint(mapping, task.anchor);
+                return [anchor[1] - size * 1.2, anchor[0], anchor[1] + size * 0.5 + (task.paragraphs.length - 1) * size * 1.5, anchor[0] + width + size];
+            }
+            var mapped = mapBounds(mapping, bounds);
+            return [mapped[0], mapped[1] - size * 0.25, mapped[2] + size, mapped[3] + size * 0.25];
+        }
+        var firstBaseline = task.lineBaselines ? task.lineBaselines[0] : task.anchor[1];
+        var lastBaseline = task.lineBaselines ? task.lineBaselines[task.lineBaselines.length - 1] : firstBaseline;
+        var left = task.x0 !== undefined ? task.x0 : bounds[0];
+        var right = task.x1 !== undefined ? task.x1 : bounds[2];
+        var topLeft = mapPoint(mapping, [left, firstBaseline]);
+        var bottomRight = mapPoint(mapping, [right, lastBaseline]);
+        var slack = task.align === "justify" ? 0 : size * 0.5;
+        var frameLeft = topLeft[0];
+        var frameRight = bottomRight[0];
+        if (task.align === "right") frameLeft -= slack;
+        else if (task.align === "center") {
+            frameLeft -= slack / 2;
+            frameRight += slack / 2;
+        } else frameRight += slack;
+        return [topLeft[1] - size * 1.1, frameLeft, bottomRight[1] + size * 0.5, frameRight];
+    }
+
+    /**
+     * 回転したテキストの幅の見当（文字数×文字サイズ）
+     * @param {Object} task - テキストの作業
+     * @returns {number} 幅（pt）
+     */
+    function estimateTextWidth(task) {
+        var longest = 0;
+        for (var i = 0; i < task.paragraphs.length; i++) {
+            var runs = task.paragraphs[i].runs;
+            var width = 0;
+            for (var r = 0; r < runs.length; r++) width += countCharacters(runs[r].text) * runs[r].size * (runs[r].hScale || 100) / 100;
+            longest = Math.max(longest, width);
+        }
+        return longest;
+    }
+
+    /**
+     * テキストを流し込み、段落スタイル・文字スタイル・行送りを当てる
+     * @param {TextFrame} frame - テキストフレーム
+     * @param {Object} task - テキストの作業
+     * @param {Object} context - 再構築の文脈
+     * @returns {void}
+     */
+    function fillTextFrame(frame, task, context) {
+        var paragraphTexts = [];
+        for (var i = 0; i < task.paragraphs.length; i++) paragraphTexts.push(joinRunTexts(task.paragraphs[i].runs));
+        frame.parentStory.contents = paragraphTexts.join("\r");
+        var story = frame.parentStory;
+        var characterIndex = 0;
+        for (var p = 0; p < task.paragraphs.length; p++) {
+            var paragraphSpec = task.paragraphs[p];
+            var paragraphLength = countCharacters(paragraphTexts[p]);
+            var baseRun = findDominantRun(paragraphSpec.runs);
+            var paragraphFormat = createParagraphFormat(paragraphSpec, baseRun, context);
+            var paragraphStyle = getParagraphStyle(paragraphFormat, context);
+            var paragraphEnd = characterIndex + paragraphLength + (p < task.paragraphs.length - 1 ? 1 : 0);
+            if (paragraphEnd > characterIndex) {
+                story.characters.itemByRange(characterIndex, paragraphEnd - 1).applyParagraphStyle(paragraphStyle, true);
+            } else {
+                story.insertionPoints[characterIndex].applyParagraphStyle(paragraphStyle, true);
+            }
+            var baseCharacterKey = serializeToSource(createCharacterFormat(baseRun, paragraphSpec.scale, context));
+            var runStart = characterIndex;
+            for (var r = 0; r < paragraphSpec.runs.length; r++) {
+                var run = paragraphSpec.runs[r];
+                var runLength = countCharacters(run.text);
+                if (runLength > 0) {
+                    var characterFormat = createCharacterFormat(run, paragraphSpec.scale, context);
+                    if (serializeToSource(characterFormat) !== baseCharacterKey) {
+                        story.characters.itemByRange(runStart, runStart + runLength - 1).applyCharacterStyle(getCharacterStyle(characterFormat, context));
+                    }
+                }
+                runStart += runLength;
+            }
+            applyLineLeadings(story, characterIndex, paragraphTexts[p], paragraphSpec, paragraphFormat, context);
+            characterIndex = paragraphEnd;
+        }
+    }
+
+    /**
+     * 段落の中で最も文字数の多い書式の文字の並び（段落スタイルの元にする）
+     * @param {Array} runs - 文字の並び
+     * @returns {Object} 文字の並び
+     */
+    function findDominantRun(runs) {
+        var bestRun = runs[0];
+        var bestCount = -1;
+        for (var i = 0; i < runs.length; i++) {
+            var count = countCharacters(runs[i].text.replace(/\s/g, ""));
+            if (count > bestCount) {
+                bestCount = count;
+                bestRun = runs[i];
+            }
+        }
+        return bestRun || { font: { name: "", family: "", style: "" }, size: 12, tracking: 0, leading: 14.4, hScale: 100, vScale: 100, baselineShift: 0, fill: null, stroke: null, strokeWeight: 0 };
+    }
+
+    /**
+     * 文字の書式（InDesign で当てる値）を作る
+     * @param {Object} run - 文字の並び
+     * @param {Array} scale - テキストの変形の倍率
+     * @param {Object} context - 再構築の文脈
+     * @returns {Object} 文字の書式
+     */
+    function createCharacterFormat(run, scale, context) {
+        var mapping = context.mapping;
+        var verticalFactor = mapping.scaleY * scale[1];
+        var horizontalFactor = mapping.scaleX * scale[0];
+        var font = context.fontResolver.resolve(run.font);
+        return {
+            fontName: font.fontName,
+            fontLabel: font.label,
+            size: roundTo(run.size * verticalFactor, 3),
+            tracking: roundTo(run.tracking, 1),
+            hScale: roundTo((run.hScale || 100) * horizontalFactor / verticalFactor, 2),
+            vScale: roundTo(run.vScale || 100, 2),
+            baselineShift: roundTo((run.baselineShift || 0) * verticalFactor, 3),
+            fill: run.fill,
+            stroke: run.stroke,
+            strokeWeight: run.stroke ? roundTo(run.strokeWeight * verticalFactor, 3) : 0
+        };
+    }
+
+    /**
+     * 段落の書式を作る（文字の書式に、揃え・インデント・アキ・行送りを足す）
+     * @param {Object} paragraphSpec - 段落の指定
+     * @param {Object} baseRun - 段落の元になる文字の並び
+     * @param {Object} context - 再構築の文脈
+     * @returns {Object} 段落の書式
+     */
+    function createParagraphFormat(paragraphSpec, baseRun, context) {
+        var mapping = context.mapping;
+        var format = createCharacterFormat(baseRun, paragraphSpec.scale, context);
+        var horizontalFactor = mapping.scaleX * paragraphSpec.scale[0];
+        var verticalFactor = mapping.scaleY * paragraphSpec.scale[1];
+        format.justification = paragraphSpec.justification;
+        format.leftIndent = roundTo(paragraphSpec.leftIndent * horizontalFactor, 3);
+        format.rightIndent = roundTo(paragraphSpec.rightIndent * horizontalFactor, 3);
+        format.firstLineIndent = roundTo(paragraphSpec.firstLineIndent * horizontalFactor, 3);
+        format.spaceBefore = roundTo(paragraphSpec.spaceBefore * verticalFactor, 3);
+        format.spaceAfter = roundTo(paragraphSpec.spaceAfter * verticalFactor, 3);
+        var leading = paragraphSpec.lineLeadings.length > 0 ? paragraphSpec.lineLeadings[0] * mapping.scaleY : (baseRun.leading || baseRun.size * 1.2) * verticalFactor;
+        format.leading = roundTo(leading, 2);
+        return format;
+    }
+
+    /**
+     * 結合した行の行送りが段落の行送りと異なるとき、その行の文字に行送りを当てる
+     * @param {Story} story - ストーリー
+     * @param {number} startIndex - 段落の最初の文字の位置
+     * @param {string} paragraphText - 段落の文字列
+     * @param {Object} paragraphSpec - 段落の指定
+     * @param {Object} paragraphFormat - 段落の書式
+     * @param {Object} context - 再構築の文脈
+     * @returns {void}
+     */
+    function applyLineLeadings(story, startIndex, paragraphText, paragraphSpec, paragraphFormat, context) {
+        if (paragraphSpec.lineLeadings.length < 2) return;
+        var lineTexts = paragraphText.split("\n");
+        var lineStart = startIndex;
+        for (var i = 0; i < lineTexts.length; i++) {
+            var lineLength = countCharacters(lineTexts[i]);
+            var leading = roundTo(paragraphSpec.lineLeadings[i] * context.mapping.scaleY, 2);
+            if (lineLength > 0 && Math.abs(leading - paragraphFormat.leading) > 0.05) {
+                story.characters.itemByRange(lineStart, lineStart + lineLength - 1).leading = leading;
+            }
+            lineStart += lineLength + 1;
+        }
+    }
+
+    /**
+     * 段落スタイルを返す（同じ書式なら同じスタイル。スタイルの label に書式のキーを入れて見分ける）
+     * @param {Object} format - 段落の書式
+     * @param {Object} context - 再構築の文脈
+     * @returns {ParagraphStyle} 段落スタイル
+     */
+    function getParagraphStyle(format, context) {
+        var styleKey = "P:" + serializeToSource(format);
+        if (context.styleCache[styleKey]) return context.styleCache[styleKey];
+        var styleGroup = context.paragraphStyleGroup;
+        var existing = findStyleByLabel(styleGroup.paragraphStyles, styleKey);
+        if (existing) {
+            context.styleCache[styleKey] = existing;
+            return existing;
+        }
+        var styleName = getUniqueName(styleGroup.paragraphStyles, createStyleName(format));
+        var paragraphStyle = styleGroup.paragraphStyles.add({ name: styleName, basedOn: context.noParagraphStyle });
+        paragraphStyle.label = styleKey;
+        applyCharacterProperties(paragraphStyle, format, context);
+        paragraphStyle.leading = format.leading;
+        paragraphStyle.justification = Justification[format.justification];
+        paragraphStyle.leftIndent = format.leftIndent;
+        paragraphStyle.rightIndent = format.rightIndent;
+        paragraphStyle.firstLineIndent = format.firstLineIndent;
+        paragraphStyle.spaceBefore = format.spaceBefore;
+        paragraphStyle.spaceAfter = format.spaceAfter;
+        paragraphStyle.hyphenation = false;
+        /* 行送りをベースラインの間隔にする（和文の段落コンポーザーの既定は仮想ボディの上下で測る）/ measure leading baseline to baseline */
+        paragraphStyle.leadingModel = LeadingModel.LEADING_MODEL_ROMAN;
+        context.styleCache[styleKey] = paragraphStyle;
+        return paragraphStyle;
+    }
+
+    /**
+     * 文字スタイルを返す（同じ書式なら同じスタイル）
+     * @param {Object} format - 文字の書式
+     * @param {Object} context - 再構築の文脈
+     * @returns {CharacterStyle} 文字スタイル
+     */
+    function getCharacterStyle(format, context) {
+        var styleKey = "C:" + serializeToSource(format);
+        if (context.styleCache[styleKey]) return context.styleCache[styleKey];
+        var styleGroup = context.characterStyleGroup;
+        var existing = findStyleByLabel(styleGroup.characterStyles, styleKey);
+        if (existing) {
+            context.styleCache[styleKey] = existing;
+            return existing;
+        }
+        var styleName = getUniqueName(styleGroup.characterStyles, createStyleName(format));
+        var characterStyle = styleGroup.characterStyles.add({ name: styleName });
+        characterStyle.label = styleKey;
+        applyCharacterProperties(characterStyle, format, context);
+        context.styleCache[styleKey] = characterStyle;
+        return characterStyle;
+    }
+
+    /**
+     * スタイルのコレクションから、label が一致するものを探す
+     * @param {Object} styles - スタイルのコレクション
+     * @param {string} styleKey - 書式のキー
+     * @returns {Object|null} スタイル
+     */
+    function findStyleByLabel(styles, styleKey) {
+        if (styles.length === 0) return null;
+        var labels = styles.everyItem().label;
+        if (!(labels instanceof Array)) labels = [labels];
+        for (var i = 0; i < labels.length; i++) {
+            if (labels[i] === styleKey) return styles[i];
+        }
+        return null;
+    }
+
+    /**
+     * スタイルの名前（フォント・サイズ・色が分かる名前）
+     * @param {Object} format - 書式
+     * @returns {string} 名前
+     */
+    function createStyleName(format) {
+        var name = format.fontLabel.replace(/\t/g, " ") + " " + roundTo(format.size, 1) + "pt";
+        if (format.justification && format.justification !== "LEFT_ALIGN") name += " " + format.justification.toLowerCase().replace(/_/g, " ");
+        return name;
+    }
+
+    /**
+     * 段落スタイル・文字スタイルに文字の書式を当てる
+     * @param {Object} style - スタイル
+     * @param {Object} format - 書式
+     * @param {Object} context - 再構築の文脈
+     * @returns {void}
+     */
+    function applyCharacterProperties(style, format, context) {
+        if (format.fontName) {
+            style.appliedFont = format.fontName;
+        } else {
+            setMissingFont(style, format.fontLabel);
+        }
+        style.pointSize = format.size;
+        style.tracking = format.tracking;
+        style.horizontalScale = Math.max(1, Math.min(1000, format.hScale));
+        style.verticalScale = Math.max(1, Math.min(1000, format.vScale));
+        style.baselineShift = format.baselineShift;
+        var fillInfo = getColorSwatch(format.fill, context);
+        style.fillColor = fillInfo.swatch;
+        if (fillInfo.tint < 100) style.fillTint = fillInfo.tint;
+        if (format.stroke) {
+            var strokeInfo = getColorSwatch(format.stroke, context);
+            style.strokeColor = strokeInfo.swatch;
+            style.strokeWeight = format.strokeWeight;
+        } else {
+            style.strokeColor = context.noneSwatch;
+        }
+    }
+
+    /**
+     * 見つからないフォントを名前で当てる（InDesign が受け付けなければそのまま）
+     * @param {Object} style - スタイル
+     * @param {string} fontLabel - フォント名
+     * @returns {void}
+     */
+    function setMissingFont(style, fontLabel) {
+        try {
+            style.appliedFont = fontLabel;
+        } catch (fontError) {
+            /* 見つからないフォントは結果に出しているので、既定のフォントのままにする / The missing font is listed in the result; keep the default font */
+        }
+    }
+
+    /**
+     * あふれがなくなるまで、少しずつフレームを広げる（揃えの側は動かさない）
+     * @param {TextFrame} frame - テキストフレーム
+     * @param {Object} task - テキストの作業
+     * @param {Object} context - 再構築の文脈
+     * @returns {void}
+     */
+    function resolveOverflow(frame, task, context) {
+        var steps = 0;
+        while (frame.overflows && steps < OVERFLOW_MAX_STEPS) {
+            var bounds = frame.geometricBounds;
+            var width = bounds[3] - bounds[1];
+            var height = bounds[2] - bounds[0];
+            var widthStep = Math.max(1, width * 0.04);
+            var heightStep = Math.max(1, height * 0.08);
+            if (task.vertical) {
+                frame.geometricBounds = [bounds[0], bounds[1] - widthStep, bounds[2] + heightStep, bounds[3]];
+            } else if (task.align === "right") {
+                frame.geometricBounds = [bounds[0], bounds[1] - widthStep, bounds[2] + heightStep, bounds[3]];
+            } else if (task.align === "center") {
+                frame.geometricBounds = [bounds[0], bounds[1] - widthStep / 2, bounds[2] + heightStep, bounds[3] + widthStep / 2];
+            } else {
+                frame.geometricBounds = [bounds[0], bounds[1], bounds[2] + heightStep, bounds[3] + widthStep];
+            }
+            steps++;
+        }
+    }
+
+    /**
+     * 最初の行のベースラインと、揃えの側の端を、元の位置に合わせてフレームを動かす
+     * @param {TextFrame} frame - テキストフレーム
+     * @param {Object} task - テキストの作業
+     * @param {Object} mapping - 座標の換算
+     * @returns {void}
+     */
+    function alignFirstLine(frame, task, mapping) {
+        if (frame.lines.length === 0) return;
+        var firstLine = frame.lines[0];
+        var firstBaseline = task.lineBaselines ? task.lineBaselines[0] : task.anchor[1];
+        var left = task.x0 !== undefined ? task.x0 : task.bounds[0];
+        var right = task.x1 !== undefined ? task.x1 : task.bounds[2];
+        var targetLeft = mapPoint(mapping, [left, firstBaseline]);
+        var targetRight = mapPoint(mapping, [right, firstBaseline]);
+        var deltaY = targetLeft[1] - firstLine.baseline;
+        var deltaX;
+        var lineEnd = getVisibleLineEnd(firstLine);
+        if (task.align === "right") deltaX = targetRight[0] - lineEnd;
+        else if (task.align === "center") deltaX = (targetLeft[0] + targetRight[0]) / 2 - (firstLine.horizontalOffset + lineEnd) / 2;
+        else deltaX = targetLeft[0] - firstLine.horizontalOffset;
+        if (Math.abs(deltaX) > 0.001 || Math.abs(deltaY) > 0.001) frame.move(undefined, [deltaX, deltaY]);
+    }
+
+    /**
+     * 行の右端を返す。行末の強制改行・改行・スペースは含めない
+     * @param {Line} line - 行
+     * @returns {number} 右端の x
+     */
+    function getVisibleLineEnd(line) {
+        var characters = line.characters;
+        for (var i = characters.length - 1; i >= 0; i--) {
+            var character = characters[i];
+            var contents = character.contents;
+            if (contents === SpecialCharacters.FORCED_LINE_BREAK || contents === "\n" || contents === "\r" || contents === " " || contents === "\u3000") continue;
+            return character.endHorizontalOffset;
+        }
+        return line.endHorizontalOffset;
+    }
+
+    /**
+     * 回転したテキストを、最初の行の始点（Illustrator のアンカー）を中心に回す
+     * @param {TextFrame} frame - テキストフレーム
+     * @param {Object} task - テキストの作業
+     * @param {Object} mapping - 座標の換算
+     * @returns {void}
+     */
+    function rotateAroundAnchor(frame, task, mapping) {
+        var anchor = mapPoint(mapping, task.anchor);
+        if (frame.lines.length > 0) {
+            var firstLine = frame.lines[0];
+            frame.move(undefined, [anchor[0] - firstLine.horizontalOffset, anchor[1] - firstLine.baseline]);
+        }
+        var bounds = frame.geometricBounds;
+        var offsetX = anchor[0] - bounds[1];
+        var offsetY = anchor[1] - bounds[0];
+        var radians = task.angle * Math.PI / 180;
+        frame.transform(CoordinateSpaces.PASTEBOARD_COORDINATES, AnchorPoint.TOP_LEFT_ANCHOR, app.transformationMatrices.add({ counterclockwiseRotationAngle: task.angle }));
+        /* 左上を中心に回したあと、アンカーが元の位置に来るように動かす（y は下向き）/ After rotating about the top-left, move the anchor back (y down) */
+        var rotatedX = offsetX * Math.cos(radians) + offsetY * Math.sin(radians);
+        var rotatedY = -offsetX * Math.sin(radians) + offsetY * Math.cos(radians);
+        frame.move(undefined, [offsetX - rotatedX, offsetY - rotatedY]);
+    }
+
+    // =========================================
+    // フォント / Fonts
+    // =========================================
+
+    /**
+     * Illustrator のフォントを InDesign で使えるフォントに対応づける。対応はファイルに控えて次回に使う
+     * @param {Object} report - 結果
+     * @returns {{resolve: Function, save: Function}} 対応づける関数と、控えを書く関数
+     */
+    function createFontResolver(report) {
+        var cacheFile = new File(Folder.userData.fsName + "/" + SCRIPT_NAME + "/font-map.txt");
+        var fontCount = app.fonts.length;
+        var cache = { fontCount: fontCount, map: {} };
+        if (cacheFile.exists) {
+            var cachedText = readTextFile(cacheFile);
+            var cachedValue = null;
+            try {
+                cachedValue = cachedText ? eval("(" + cachedText + ")") : null;
+            } catch (parseError) {
+                cachedValue = null;
+            }
+            if (cachedValue && cachedValue.fontCount === fontCount && cachedValue.map) cache = cachedValue;
+        }
+        var isDirty = false;
+        var fontIndex = null;
+        var resolved = {};
+        var missingNames = {};
+
+        function addIndexEntry(indexTable, key, fontName, isPreferred) {
+            if (!indexTable[key]) indexTable[key] = [];
+            if (isPreferred) indexTable[key].unshift(fontName);
+            else indexTable[key].push(fontName);
+        }
+
+        function buildIndex() {
+            fontIndex = { byPostscript: {}, byNormalized: {} };
+            var allFonts = app.fonts.everyItem();
+            var names = allFonts.name;
+            /* 一部のフォントで読めないプロパティがあり、everyItem() がまとめて失敗することがある / everyItem() fails as a whole when one font lacks a property */
+            var postscriptNames = readEveryFontProperty(allFonts, "postscriptName");
+            var statuses = readEveryFontProperty(allFonts, "status");
+            for (var i = 0; i < names.length; i++) {
+                if (statuses && !isSameEnum(statuses[i], FontStatus.INSTALLED)) continue;
+                var nameParts = String(names[i]).split("\t");
+                var family = nameParts[0];
+                var style = nameParts[1] || "";
+                if (postscriptNames && postscriptNames[i]) addIndexEntry(fontIndex.byPostscript, String(postscriptNames[i]).toLowerCase(), names[i], false);
+                addIndexEntry(fontIndex.byNormalized, normalizeFontName(family + style), names[i], false);
+                addIndexEntry(fontIndex.byNormalized, "family:" + normalizeFontName(family), names[i], /^(regular|w3|r|book|medium|normal|roman)$/i.test(style));
+            }
+        }
+
+        function pickInstalled(candidates) {
+            if (!candidates) return "";
+            for (var i = 0; i < candidates.length; i++) {
+                if (isInstalledFont(candidates[i])) return candidates[i];
+            }
+            return "";
+        }
+
+        function searchFont(postscriptName, family, style) {
+            if (!fontIndex) buildIndex();
+            var found = pickInstalled(fontIndex.byPostscript[postscriptName.toLowerCase()]);
+            if (found) return found;
+            var keys = [normalizeFontName(postscriptName), normalizeFontName(family + style), normalizeFontName(postscriptName + "Regular")];
+            for (var i = 0; i < keys.length; i++) {
+                found = pickInstalled(fontIndex.byNormalized[keys[i]]);
+                if (found) return found;
+            }
+            /* ファミリー名がローカライズされているフォント（游ゴシック体 など）は、英語の名前で直接引く
+               Fonts with a localized family name are looked up directly by their English name */
+            var postscriptBase = postscriptName.replace(/-[^-]*$/, "");
+            var postscriptSuffix = postscriptName.indexOf("-") > 0 ? postscriptName.replace(/^.*-/, "") : "";
+            var directNames = [family + "\t" + style, postscriptBase + "\t" + style, postscriptBase + "\t" + postscriptSuffix];
+            if (!style || /^(regular|normal|roman|book)$/i.test(style)) {
+                directNames.push(postscriptBase + "\tRegular", postscriptBase + "\tMedium", postscriptBase + "\tW3", postscriptBase + "\tR");
+            }
+            for (var d = 0; d < directNames.length; d++) {
+                if (isInstalledFont(directNames[d])) return app.fonts.itemByName(directNames[d]).name;
+            }
+            /* 同じファミリーの標準のウエイト（Regular など）/ the regular weight of the same family */
+            if (!style || /^(regular|normal|roman|book|medium)$/i.test(style)) {
+                var familyKeys = [normalizeFontName(family || postscriptName), normalizeFontName(postscriptBase)];
+                for (var k = 0; k < familyKeys.length; k++) {
+                    found = pickInstalled(fontIndex.byNormalized["family:" + familyKeys[k]]);
+                    if (found) return found;
+                }
+            }
+            return "";
+        }
+
+        return {
+            resolve: function (sourceFont) {
+                var postscriptName = stripSubsetPrefix(sourceFont.name || "");
+                var family = stripSubsetPrefix(sourceFont.family || "");
+                var style = sourceFont.style || "";
+                var key = postscriptName + "|" + family + "|" + style;
+                if (resolved[key]) return resolved[key];
+                var fontName = "";
+                if (cache.map.hasOwnProperty(key)) {
+                    fontName = cache.map[key];
+                    if (fontName && !isInstalledFont(fontName)) fontName = "";
+                } else {
+                    fontName = searchFont(postscriptName, family, style);
+                    cache.map[key] = fontName;
+                    isDirty = true;
+                }
+                var label = fontName ? fontName.replace("\t", " ") : (family && style ? family + "\t" + style : postscriptName);
+                if (!fontName && !missingNames[postscriptName]) {
+                    missingNames[postscriptName] = true;
+                    report.missingFonts.push(postscriptName);
+                }
+                resolved[key] = { fontName: fontName, label: label };
+                return resolved[key];
+            },
+            save: function () {
+                if (!isDirty) return;
+                writeTextFile(cacheFile, serializeToSource(cache));
+            }
+        };
+    }
+
+    /**
+     * everyItem() でフォントのプロパティをまとめて読む。読めなければ null
+     * @param {Object} allFonts - app.fonts.everyItem()
+     * @param {string} propertyName - プロパティ名
+     * @returns {Array|null} 値の配列
+     */
+    function readEveryFontProperty(allFonts, propertyName) {
+        var values = null;
+        try {
+            values = allFonts[propertyName];
+        } catch (readError) {
+            values = null;
+        }
+        return values;
+    }
+
+    /**
+     * フォントがインストールされていて使えるか
+     * @param {string} fontName - 「ファミリー\tスタイル」
+     * @returns {boolean} 使えれば true
+     */
+    function isInstalledFont(fontName) {
+        var font = app.fonts.itemByName(fontName);
+        if (!font.isValid) return false;
+        var status = null;
+        try {
+            status = font.status;
+        } catch (statusError) {
+            status = null;
+        }
+        return status === null || isSameEnum(status, FontStatus.INSTALLED);
+    }
+
+    /**
+     * フォント名の先頭のサブセットの印（「ABCDEF+」）を外す
+     * @param {string} fontName - フォント名
+     * @returns {string} 外した名前
+     */
+    function stripSubsetPrefix(fontName) {
+        return fontName.replace(/^[A-Z]{6}\+/, "");
+    }
+
+    /**
+     * フォント名を比べやすい形にする（小文字、空白・ハイフン・下線を除く）
+     * @param {string} fontName - フォント名
+     * @returns {string} 比べる形
+     */
+    function normalizeFontName(fontName) {
+        return String(fontName).toLowerCase().replace(/[\s\-_]/g, "");
+    }
+
+    // =========================================
+    // 仕上げ / Finishing
+    // =========================================
+
+    /**
+     * 作ったオブジェクトを元の重なり順で配置フレームの前に置き、グループ化・選択し、元のフレームを扱う
+     * @param {Object} context - 再構築の文脈
+     * @param {Object} target - 対象
+     * @param {Object} options - オプション
+     * @param {Object} report - 結果
+     * @returns {void}
+     */
+    function finishCreatedItems(context, target, options, report) {
+        var createdItems = context.created;
+        for (var name in context.spotToProcess) {
+            if (context.spotToProcess.hasOwnProperty(name)) report.spotToProcess.push(name);
+        }
+        if (createdItems.length === 0) return;
+        var resultItem = null;
+        if (options.groupResult && createdItems.length > 1) {
+            resultItem = context.spread.groups.add(createdItems, context.layer);
+            moveInFrontOf(resultItem, target.frame);
+        } else {
+            for (var i = createdItems.length - 1; i >= 0; i--) moveInFrontOf(createdItems[i], target.frame);
+        }
+
+        if (options.originalFrame === "hide") {
+            var hiddenLayer = target.doc.layers.itemByName(ORIGINAL_LAYER_NAME);
+            if (!hiddenLayer.isValid) hiddenLayer = target.doc.layers.add({ name: ORIGINAL_LAYER_NAME });
+            hiddenLayer.visible = true;
+            hiddenLayer.locked = false;
+            target.frame.itemLayer = hiddenLayer;
+            hiddenLayer.visible = false;
+            report.originalAction = "hide";
+        } else if (options.originalFrame === "remove") {
+            target.frame.remove();
+            report.originalAction = "remove";
+        }
+        app.select(resultItem ? resultItem : createdItems);
+    }
+
+    /**
+     * オブジェクトを、元のフレームのすぐ前面に置く
+     * @param {PageItem} pageItem - オブジェクト
+     * @param {PageItem} referenceFrame - 元のフレーム
+     * @returns {void}
+     */
+    function moveInFrontOf(pageItem, referenceFrame) {
+        if (referenceFrame.parent.toSpecifier() !== pageItem.parent.toSpecifier()) return;
+        pageItem.bringToFront(referenceFrame);
+    }
+
+    // =========================================
+    // 結果 / Result
+    // =========================================
+
+    /**
+     * 結果をためるオブジェクトを作る
+     * @param {Object} target - 対象
+     * @returns {Object} 結果
+     */
+    function createReport(target) {
+        return {
+            fileName: target.fileName,
+            pageNumber: target.pageNumber,
+            counts: {
+                paths: 0, images: 0, texts: 0, rasterized: 0, emptyPaths: 0, fillNoneTexts: 0, hidden: 0,
+                overflow: 0, errors: 0, textSources: 0, textResults: 0,
+                reread: 0, rereadFailed: 0, garbledOnWindows: 0, kangxi: 0
+            },
+            firstError: "",
+            missingFonts: [],
+            spotToProcess: [],
+            rasterReasons: {},
+            positionMode: "",
+            positionOffset: 0,
+            imageFolder: "",
+            originalAction: "keep"
+        };
+    }
+
+    /**
+     * 結果の文章を作る
+     * @param {Object} report - 結果
+     * @returns {string} 文章
+     */
+    function composeReportText(report) {
+        var counts = report.counts;
+        var lines = [];
+        lines.push(getLabel("report.heading", { name: report.fileName, page: report.pageNumber }));
+        lines.push("");
+        lines.push("■ " + getLabel("report.created"));
+        lines.push(labelValueText("report.paths", counts.paths));
+        lines.push(labelValueText("report.images", counts.images));
+        if (counts.rasterized > 0) lines.push("  " + labelValueText("report.rasterized", counts.rasterized));
+        lines.push(labelValueText("report.texts", counts.texts));
+        if (counts.textSources > 0) lines.push(getLabel("report.merged", { from: counts.textSources, to: counts.textResults }));
+
+        var skipped = [];
+        if (counts.emptyPaths > 0) skipped.push(labelValueText("report.emptyPaths", counts.emptyPaths));
+        if (counts.fillNoneTexts > 0) skipped.push(labelValueText("report.fillNoneTexts", counts.fillNoneTexts));
+        if (counts.hidden > 0) skipped.push(labelValueText("report.hiddenItems", counts.hidden));
+        if (counts.overflow > 0) skipped.push(labelValueText("report.overflow", counts.overflow));
+        if (counts.errors > 0) {
+            skipped.push(labelValueText("report.errors", counts.errors));
+            if (report.firstError) skipped.push("  " + labelValueText("report.firstError", report.firstError));
+        }
+        if (skipped.length > 0) {
+            lines.push("");
+            lines.push("■ " + getLabel("report.notCreated"));
+            for (var s = 0; s < skipped.length; s++) lines.push(skipped[s]);
+        }
+
+        if (report.missingFonts.length > 0) {
+            lines.push("");
+            lines.push("■ " + getLabel("report.missingFonts"));
+            for (var f = 0; f < report.missingFonts.length; f++) lines.push("- " + report.missingFonts[f]);
+        }
+
+        lines.push("");
+        lines.push("■ " + getLabel("report.notices"));
+        if (report.positionMode === "content") lines.push("- " + getLabel("report.positionContent"));
+        else if (report.positionMode === "center") lines.push("- " + getLabel("report.positionCenter"));
+        else if (report.positionMode === "none") lines.push("- " + getLabel("report.positionNone", { size: report.positionOffset }));
+        else lines.push("- " + getLabel("report.positionExact"));
+        if (counts.reread > 0) lines.push("- " + getLabel("report.reread", { count: counts.reread }));
+        if (counts.rereadFailed > 0) lines.push("- " + getLabel("report.rereadFailed", { count: counts.rereadFailed }));
+        if (counts.garbledOnWindows > 0) lines.push("- " + getLabel("report.garbledWindows", { count: counts.garbledOnWindows }));
+        if (counts.kangxi > 0) lines.push("- " + getLabel("report.kangxi", { count: counts.kangxi }));
+        if (report.spotToProcess.length > 0) lines.push("- " + getLabel("report.spotToProcess", { names: report.spotToProcess.join(", ") }));
+        if (report.originalAction === "hide") lines.push("- " + getLabel("report.originalHidden", { name: ORIGINAL_LAYER_NAME }));
+        else if (report.originalAction === "remove") lines.push("- " + getLabel("report.originalRemoved"));
+        if (counts.images > 0) lines.push("- " + getLabel("report.imageFolder", { path: report.imageFolder }));
+
+        lines.push("");
+        lines.push("■ " + getLabel("report.checklist"));
+        lines.push("□ " + getLabel("report.checkPosition"));
+        if (report.missingFonts.length > 0) lines.push("□ " + getLabel("report.checkFonts"));
+        if (counts.rasterized > 0) lines.push("□ " + getLabel("report.checkImages"));
+        lines.push("□ " + getLabel("report.checkEffects"));
+        lines.push("□ " + getLabel("report.checkColors"));
+        return lines.join("\n");
+    }
+
+    /**
+     * 結果のダイアログボックスを出す
+     * @param {Object} report - 結果
+     * @returns {void}
+     */
+    function showReport(report) {
+        var reportText = composeReportText(report);
+        var reportDialog = new Window("dialog", getLabel("dialog.resultTitle"));
+        setupWindow(reportDialog);
+        var reportField = reportDialog.add("edittext", undefined, reportText, { multiline: true, readonly: true, scrolling: true });
+        reportField.preferredSize = REPORT_SIZE;
+        var buttonRow = addButtonRow(reportDialog);
+        buttonRow.rightGroup.add("button", undefined, getLabel("button.ok"), { name: "ok" });
+        alignRightOnlyButtonRow(buttonRow);
+        reportDialog.show();
+    }
+
+    // =========================================
+    // ファイル / Files
+    // =========================================
+
+    /**
+     * テキストファイルを UTF-8 で書く
+     * @param {File} targetFile - ファイル
+     * @param {string} text - 中身
+     * @returns {void}
+     */
+    function writeTextFile(targetFile, text) {
+        targetFile.encoding = "UTF-8";
+        targetFile.lineFeed = "Unix";
+        targetFile.open("w");
+        targetFile.write(text);
+        targetFile.close();
+    }
+
+    /**
+     * テキストファイルを UTF-8 で読む
+     * @param {File} sourceFile - ファイル
+     * @returns {string} 中身（読めなければ空文字）
+     */
+    function readTextFile(sourceFile) {
+        sourceFile.encoding = "UTF-8";
+        if (!sourceFile.open("r")) return "";
+        var text = sourceFile.read();
+        sourceFile.close();
+        return text;
+    }
+
+    main();
+
+})();
