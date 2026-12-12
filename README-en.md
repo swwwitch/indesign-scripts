@@ -38,6 +38,14 @@ This script allows you to easily toggle between a document page and its applied 
 
 https://github.com/swwwitch/indesign-scripts/blob/main/jsx/page/IdSwitchToMasterOrDocument.jsx
 
+### Place a PDF one page per page
+
+Places each page of the chosen PDF on its own page of the document. When the document runs out of pages, it adds pages with the same parent page as the last one.
+
+https://github.com/swwwitch/indesign-scripts/blob/main/jsx/page/IdPlacePdfPages.jsx
+
+Details: [README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdPlacePdfPages.md)
+
 
 ## Paragraph styles
 

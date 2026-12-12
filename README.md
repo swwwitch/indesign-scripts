@@ -41,6 +41,14 @@ https://github.com/swwwitch/indesign-scripts/blob/main/jsx/page/IdLayoutGridBuil
 
 詳細：[README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdLayoutGridBuilder.md)
 
+### PDF を1ページずつ配置
+
+選択した PDF の各ページを、ドキュメントの1ページに1つずつ配置します。ページが足りないときは、最後のページと同じ親ページでページを追加します。
+
+https://github.com/swwwitch/indesign-scripts/blob/main/jsx/page/IdPlacePdfPages.jsx
+
+詳細：[README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdPlacePdfPages.md)
+
 ## スタイル
 
 ### 同じテキストが同じ段落スタイルの末尾にナンバリング
