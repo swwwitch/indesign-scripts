@@ -40,7 +40,7 @@ https://github.com/swwwitch/indesign-scripts/blob/main/jsx/page/IdSwitchToMaster
 
 ### Place a PDF one page per page
 
-Places each page of the chosen PDF on its own page of the document. When the document runs out of pages, it adds pages with the same parent page as the last one.
+Places each page of the chosen PDF on its own page (or spread) of the frontmost or a new document. When the document runs out of pages, it adds pages with the same parent page as the last one.
 
 https://github.com/swwwitch/indesign-scripts/blob/main/jsx/page/IdPlacePdfPages.jsx
 
