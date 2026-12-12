@@ -8,7 +8,7 @@ Name=配置した PDF・AI ファイルをオブジェクトに変換
 Name[en]=Convert a Placed PDF or AI File to Objects
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.1.0
+Version=1.1.1
 Release-Date=2026-12-12
 Tags=misc,その他
 X-com.swwwitch-Script-Name=IdConvertPlacedPdfToObjects
@@ -79,7 +79,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.1.0",
+    "Version": "1.1.1",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-12-12",
     "Name": "配置した PDF・AI ファイルをオブジェクトに変換",
@@ -1860,6 +1860,13 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             var area = [Math.max(first[0], second[0]), Math.max(first[1], second[1]), Math.min(first[2], second[2]), Math.min(first[3], second[3])];
             return (area[0] < area[2] && area[1] < area[3]) ? area : null;
         }
+        function isInsideRectangleMask(item, mask) {
+            if (!isRectangleMask(mask)) return false;
+            var itemBounds = toLocalBounds(item.visibleBounds);
+            var area = mask.bounds;
+            var tolerance = 0.5;
+            return itemBounds[0] >= area[0] - tolerance && itemBounds[1] >= area[1] - tolerance && itemBounds[2] <= area[2] + tolerance && itemBounds[3] <= area[3] + tolerance;
+        }
         function findArtboardPlacement(item) {
             var itemBounds = toLocalBounds(item.visibleBounds);
             var area = artboardMask.bounds;
@@ -2181,6 +2188,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 var placement = findArtboardPlacement(item);
                 if (placement === "outside") return;
                 if (placement === "inside") clipMask = null;
+            } else if (clipMask && isInsideRectangleMask(item, clipMask)) {
+                clipMask = null;
             }
             if (item.hidden) {
                 result.counts.hidden++;

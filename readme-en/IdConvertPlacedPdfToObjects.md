@@ -80,13 +80,14 @@ Reads one page of a linked PDF, or one artboard of a linked AI (Illustrator) fil
 | Item | Details |
 | --- | --- |
 | File | `jsx/misc/IdConvertPlacedPdfToObjects.jsx` |
-| Version | v1.1.0 |
+| Version | v1.1.1 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-12 |
 | Last updated | 2026-12-12 |
 
 ### Update History
 
+- v1.1.1 (2026-12-12) Paths under a clipping mask that does not cut them are now created as they are, not inside a frame
 - v1.1.0 (2026-12-12): Supports AI files that contain PDF content. The options dialog box was rebuilt into three panels, Text, Fills and Original Placement (fixed joining gaps; resolution chosen from 150, 300 or 600 ppi)
 - v1.0.0 (2026-12-12): Initial release
 
