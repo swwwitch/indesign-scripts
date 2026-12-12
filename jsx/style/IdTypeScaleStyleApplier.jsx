@@ -4099,7 +4099,8 @@ function getStyleWeightRank(styleName, familyName) {
          * @returns {void}
          */
         function refreshPreviewAfterFontChange(dialogUi) {
-            clearOverridesIfActive();
+            /* オーバーライドの消去はキャンセルで戻せないので、ここでは消さない（OK のときに消す）
+               Clearing overrides cannot be undone on Cancel, so it waits for OK */
             updateTypescalePreview(dialogUi);
         }
 
@@ -4394,7 +4395,6 @@ function getStyleWeightRank(styleName, familyName) {
         closeProgressPalette(loadingPalette);
         addVersionFooter(dialogUi.dialog);
         var dialogResult = dialogUi.dialog.show();
-        clearOverridesIfActive();
 
         if (dialogResult !== 1) {
             // キャンセル：ライブプレビューで書き換えた段落スタイルを起動時の状態へ戻す
@@ -4406,6 +4406,9 @@ function getStyleWeightRank(styleName, familyName) {
             alert(getLabel("error.invalidBaseSize"));
             return null;
         }
+        /* 選択範囲のオーバーライドを消すのは OK のときだけ（キャンセルでは手を付けない）
+           Clear the selection's overrides only on OK; Cancel leaves them alone */
+        clearOverridesIfActive();
         return collectTypescaleSettings(dialogUi);
     }
 

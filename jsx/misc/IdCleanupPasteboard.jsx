@@ -2298,13 +2298,15 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         var btnDelete = buttonRow.rightGroup.add("button", undefined, getLabel(LABELS.button.deleteItems), { name: "ok" });
         alignRightOnlyButtonRow(buttonRow);
 
+        /* ［キャンセル］・Esc は show() が 2 を返すので、［選択して表示］は別の値（3）で閉じる
+           Cancel and Esc make show() return 2, so Select closes with a value of its own (3) */
         btnSelect.onClick = function () {
-            confirmDialog.close(2);
+            confirmDialog.close(3);
         };
 
         var dialogResult = confirmDialog.show();
         if (dialogResult === 1) return "delete";
-        if (dialogResult === 2) return "select";
+        if (dialogResult === 3) return "select";
         return "cancel";
     }
 

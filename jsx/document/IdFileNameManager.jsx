@@ -2192,7 +2192,11 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
          * @returns {object} ファイル名・パス・親フォルダー名などの情報
          */
         function gatherDocumentInfo(doc) {
-            var fullName = doc.fullName;
+            /* 一度も保存していないドキュメントの fullName は読むと例外になる / fullName throws for a document never saved */
+            var fullName = null;
+            if (doc.saved) {
+                try { fullName = doc.fullName; } catch (e) { fullName = null; }
+            }
             var currentName = decodePercentEncoded(fullName ? fullName.name : doc.name);
             var parentFolderName = '';
             var grandparentFolderName = '';
@@ -2307,8 +2311,12 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
          */
         function executeOutput(doc, destFile, mode, originalFsPath) {
             if (mode === 'copy' && originalFsPath) {
-                // 現在の変更を元ファイルへ保存してから、物理ファイルとしてコピー
-                if (!doc.saved) doc.save();
+                /* 現在の変更を元ファイルへ保存してから、物理ファイルとしてコピー（saved は「一度でも保存したか」なので、未保存の変更は modified で見る）
+                   Save pending changes to the original first; saved only tells whether it was ever saved, so check modified */
+                if (doc.modified) doc.save();
+                /* 保存先が元ファイルそのものなら、コピーするものは無い。消すと元ファイルを失うので保存だけで終える
+                   When the destination is the original itself there is nothing to copy; removing it would lose the original */
+                if (isSamePathSpelling(destFile.fsName, originalFsPath)) return;
                 var originalFile = File(originalFsPath);
                 if (!originalFile.exists) {
                     throw new Error(getLabel('message.saveFailed') + '\n' + destFile.fsName);
