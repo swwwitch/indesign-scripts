@@ -8,11 +8,11 @@ Name=配置した PDF・AI ファイルをオブジェクトに変換
 Name[en]=Convert a Placed PDF or AI File to Objects
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.2.0
+Version=1.3.0
 Release-Date=2026-12-12
 Tags=misc,その他
 X-com.swwwitch-Script-Name=IdConvertPlacedPdfToObjects
-X-com.swwwitch-Updated=2026-12-12
+X-com.swwwitch-Updated=2026-12-13
 X-com.swwwitch-README-JA=https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdConvertPlacedPdfToObjects.md
 X-com.swwwitch-README-EN=https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdConvertPlacedPdfToObjects.md
 X-com.swwwitch-Source-URL=https://github.com/swwwitch/indesign-scripts/blob/main/jsx/misc/IdConvertPlacedPdfToObjects.jsx
@@ -27,12 +27,12 @@ SCRIPTMETA-END
 
 /*
 ### 注意 / Notes
-- Illustrator が必要です（InDesign と同じ世代を優先して使います）。文字化けの読み直しは macOS だけです
+- Illustrator が必要です（InDesign と同じ世代を優先して使います）。文字化けの読み直しと、アウトラインになった文字をテキストに戻す処理は macOS だけです
 - AI ファイルは［PDF 互換ファイルを作成］をオンにして保存したものだけが対象です。Illustrator のドキュメントとして開き、保存せずに閉じます
 - AI ファイルにリンク配置された画像は、元のファイルがあり回転・シアー・反転がなければ、PNG にせず元の画像ファイルで配置します
 - 左揃えの本文は1行目の字下げで段落を分け、右端まで届いた行は改行せずにつないで InDesign で折り返します。空白だけのテキストは作りません
 - 不透明度・効果（ドロップシャドウなど）・不透明マスク、AI ファイルの複数の塗り・線とブラシ、配置フレームの回転・シアーは再現しません
-- Illustrator is required. Re-reading garbled text works on macOS only
+- Illustrator is required. Re-reading garbled text and turning outlined characters back into text work on macOS only
 - AI files must be saved with Create PDF Compatible File on. They are opened as Illustrator documents and closed without saving
 - Images linked in an AI file are placed from the original image files when the file is found and the image is not rotated, sheared or flipped
 - Left-aligned body text is split into paragraphs at first-line indents, and lines that reach the right edge run on so InDesign rewraps them. Text made only of spaces is not created
@@ -83,12 +83,12 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.2.0",
+    "Version": "1.3.0",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-12-12",
     "Name": "配置した PDF・AI ファイルをオブジェクトに変換",
     "X-com.swwwitch-Script-Name": "IdConvertPlacedPdfToObjects",
-    "X-com.swwwitch-Updated": "2026-12-12",
+    "X-com.swwwitch-Updated": "2026-12-13",
     "X-com.swwwitch-README-JA": "https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdConvertPlacedPdfToObjects.md",
     "X-com.swwwitch-README-EN": "https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdConvertPlacedPdfToObjects.md",
     "X-com.swwwitch-Source-URL": "https://github.com/swwwitch/indesign-scripts/blob/main/jsx/misc/IdConvertPlacedPdfToObjects.jsx"
@@ -143,6 +143,9 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     var RIGHT_EDGE_TOLERANCE = 0.5;          /* 行が段落の右端に届いたとみなす差（文字サイズの倍数）/ how close to the right edge a filled line ends (× font size) */
     var MIN_REFLOW_WIDTH = 8;                /* 改行せずにつなぐ段落の幅の下限（文字サイズの倍数）/ min paragraph width for running lines on (× font size) */
     var LIST_MARK_PATTERN = /^[\u25c6\u25c7\u25a0\u25a1\u25cf\u25cb\u25ce\u2022\u30fb\u203b\u2605\u2606\u25b6\u25b7\u25ba\u25b8\-\u2013\u2014*\uff0a\u2460-\u2473]/; /* 箇条書きの行頭記号（◆■●・※★▶ - ① など）/ list marks */
+    var GLYPH_MAX_SIZE = 72;                 /* 文字の形とみなすパスの大きさの上限（pt）/ max size of a path treated as an outlined character (pt) */
+    var GLYPH_BOX_TOLERANCE = 0.15;          /* 文字の範囲のゆとり（文字の高さの倍数）/ slack around a PDFKit character box (× box height) */
+    var GLYPH_NEIGHBOR_DISTANCE = 10;        /* 戻した文字の書式を借りる、同じ行のテキストまでの距離の上限（文字サイズの倍数）/ max distance to the text on the same line (× font size) */
     var BLANK_TEXT_PATTERN = /^[\s\u0000-\u001f  -​　﻿]*$/; /* 空白・制御文字だけのテキスト / whitespace and control characters only */
     var ILLUSTRATOR_TIMEOUT_SECONDS = 600;   /* Illustrator を待つ上限 / how long to wait for Illustrator */
     var ILLUSTRATOR_LAUNCH_SECONDS = 180;    /* 起動を待つ上限 / how long to wait for Illustrator to launch */
@@ -477,6 +480,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             symbols: { ja: "シンボルを分解して作りました : {count} 個", en: "Symbols broken apart and rebuilt: {count}" },
             appearance: { ja: "効果・ブラシなど、塗りと線のほかのアピアランスがありそうなオブジェクト : {count} 個（基本の塗りと線だけで作りました）", en: "Objects that seem to have effects, brushes or other appearance: {count} (rebuilt with the basic fill and stroke only)" },
             reread: { ja: "文字化けしたテキストを PDFKit で読み直しました : {count} 個", en: "Garbled text re-read with PDFKit: {count}" },
+            restoredGlyphs: { ja: "アウトラインになっていた文字を PDFKit でテキストに戻しました : {count} 文字（パス {paths} 個を削除）", en: "Outlined characters turned back into text with PDFKit: {count} (removed {paths} paths)" },
             rereadFailed: { ja: "読み直せなかったテキスト : {count} 個（文字が化けたままの可能性があります）", en: "Text that could not be re-read: {count} (may still be garbled)" },
             garbledWindows: { ja: "文字が化けているテキストがあるようです（{count} 個）。Windows では読み直せません。", en: "Some text looks garbled ({count}). It cannot be re-read on Windows." },
             kangxi: { ja: "康煕部首を通常の漢字に置き換えました : {count} 文字", en: "Kangxi radicals replaced with regular kanji: {count}" },
@@ -2440,6 +2444,14 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             else report.counts.garbledOnWindows = garbledFragments.length;
         }
         for (var t = 0; t < textRecords.length; t++) report.counts.kangxi += replaceKangxiRadicals(textRecords[t].runs);
+        if (target.sourceKind === "pdf" && File.fs === "Macintosh") {
+            var restoredRecords = restoreOutlinedGlyphs(tasks, textRecords, target, report);
+            if (restoredRecords.length > 0) {
+                tasks = removeGlyphPaths(tasks);
+                for (var n = 0; n < restoredRecords.length; n++) textRecords.push(restoredRecords[n]);
+                fragments = fragments.concat(createTextFragments(restoredRecords));
+            }
+        }
 
         progress.update(getLabel("progress.preparing"), 0);
         var textTasks = buildTextTasks(textRecords, fragments, options, report);
@@ -2641,21 +2653,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         var rects = [];
         for (var i = 0; i < chains.length; i++) rects.push(chains[i].rect);
 
-        var runFolder = new Folder(report.imageFolder);
-        var scriptFile = new File(runFolder.fsName + "/reread-text.js");
-        var jobFile = new File(runFolder.fsName + "/reread-job.json");
-        var outputFile = new File(runFolder.fsName + "/reread-result.json");
-        writeTextFile(scriptFile, PDFKIT_READER_SOURCE.join("\n"));
-        writeTextFile(jobFile, serializeToSource({ pdf: target.file.fsName, page: target.pageNumber, rects: rects, out: outputFile.fsName }));
-        var shellCommand = "/usr/bin/osascript -l JavaScript " + quoteForShell(scriptFile.fsName) + " " + quoteForShell(jobFile.fsName);
-        try {
-            app.doScript("do shell script \"" + escapeForAppleScript(shellCommand) + "\"", ScriptLanguage.APPLESCRIPT_LANGUAGE);
-        } catch (shellError) {
-            report.counts.rereadFailed += garbledFragments.length;
-            return;
-        }
-        var outputText = outputFile.exists ? readTextFile(outputFile) : "";
-        var rereadResult = outputText ? eval("(" + outputText + ")") : null;
+        var rereadResult = runPdfKitReader(target, report, "reread", { rects: rects, chars: false });
         if (!rereadResult || !rereadResult.ok || rereadResult.rotation) {
             report.counts.rereadFailed += garbledFragments.length;
             return;
@@ -2665,6 +2663,31 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             if (row && applyRereadRow(chains[c].fragments, row)) report.counts.reread += chains[c].fragments.length;
             else report.counts.rereadFailed += chains[c].fragments.length;
         }
+    }
+
+    /**
+     * PDFKit の読み取り（JXA）を osascript で動かし、結果を返す
+     * @param {Object} target - 対象
+     * @param {Object} report - 結果（作業フォルダーの場所）
+     * @param {string} jobName - ファイル名の頭（"reread" など）
+     * @param {Object} jobFields - 読み取りの指示 { rects, chars }
+     * @returns {Object|null} 結果 { ok, crop, rotation, rows, chars }。動かせなければ null
+     */
+    function runPdfKitReader(target, report, jobName, jobFields) {
+        var runFolder = new Folder(report.imageFolder);
+        var scriptFile = new File(runFolder.fsName + "/" + jobName + "-text.js");
+        var jobFile = new File(runFolder.fsName + "/" + jobName + "-job.json");
+        var outputFile = new File(runFolder.fsName + "/" + jobName + "-result.json");
+        writeTextFile(scriptFile, PDFKIT_READER_SOURCE.join("\n"));
+        writeTextFile(jobFile, serializeToSource({ pdf: target.file.fsName, page: target.pageNumber, rects: jobFields.rects, chars: jobFields.chars, out: outputFile.fsName }));
+        var shellCommand = "/usr/bin/osascript -l JavaScript " + quoteForShell(scriptFile.fsName) + " " + quoteForShell(jobFile.fsName);
+        try {
+            app.doScript("do shell script \"" + escapeForAppleScript(shellCommand) + "\"", ScriptLanguage.APPLESCRIPT_LANGUAGE);
+        } catch (shellError) {
+            return null;
+        }
+        var outputText = outputFile.exists ? readTextFile(outputFile) : "";
+        return outputText ? eval("(" + outputText + ")") : null;
     }
 
     /**
@@ -2872,11 +2895,327 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         "    }",
         "    out.rows.push(row);",
         "  }",
+        "  if (job.chars) {",
+        "    out.chars = [];",
+        "    var count = Number(page.numberOfCharacters);",
+        "    for (var n = 0; n < count; n++) {",
+        "      var single = page.selectionForRange($.NSMakeRange(n, 1));",
+        "      if (!single || single.isNil()) continue;",
+        "      var letter = single.string.js;",
+        "      if (!letter) continue;",
+        "      var box = single.boundsForPage(page);",
+        "      var left = Number(box.origin.x), bottom = Number(box.origin.y), boxWidth = Number(box.size.width), boxHeight = Number(box.size.height);",
+        "      if (!isFinite(left) || !isFinite(bottom)) continue;",
+        "      var last = out.chars[out.chars.length - 1];",
+        "      if (last && last[1] === letter && Math.abs(last[2] - (left - cropX)) < 0.01) continue;",
+        "      out.chars.push([n, letter, left - cropX, cropY + cropHeight - bottom - boxHeight, boxWidth, boxHeight]);",
+        "    }",
+        "  }",
         "  out.ok = true;",
         "  writeText(job.out, JSON.stringify(out));",
         "  return 'ok';",
         "}"
     ];
+
+    /**
+     * Illustrator がアウトラインにした文字（ToUnicode のない欧文フォントの数字など）を、PDFKit の文字に戻す。
+     * 次のすべてに当てはまるパスだけを文字の形とみなす（アイコン・罫線・図形を消さないため）
+     * - クリッピングパスではなく、塗りが単色（グラデーション・パターンではない）で、線がない
+     * - パスの範囲が、PDFKit の1文字、または続いた数文字の範囲（文字の高さの 15% のゆとり）に収まる
+     * - パスが重なる PDFKit の文字のどれにも、Illustrator のテキストがない（文字の中心が、どのテキストの範囲にも入らない）
+     * - 同じ行に Illustrator のテキストがあり、パスがそのベースラインの近くに収まる（フォント・サイズ・ベースラインはそのテキストに合わせる）
+     * 文字の形と同じ範囲で、線だけのパス（太字に見せるための重ね描き）も消す
+     * @param {Array} tasks - テキスト以外の作業（消すパスに印をつける）
+     * @param {Array} textRecords - テキストの記録
+     * @param {Object} target - 対象
+     * @param {Object} report - 結果
+     * @returns {Array} 戻した文字のテキストの記録
+     */
+    function restoreOutlinedGlyphs(tasks, textRecords, target, report) {
+        var candidates = [];
+        for (var i = 0; i < tasks.length; i++) {
+            var task = tasks[i];
+            if (task.type !== "path" || task.clip || !task.paint || task.paint.stroke || !isPlainColor(task.paint.fill)) continue;
+            task.glyphBounds = getAnchorBounds(task.subpaths);
+            if (task.glyphBounds[2] - task.glyphBounds[0] <= GLYPH_MAX_SIZE && task.glyphBounds[3] - task.glyphBounds[1] <= GLYPH_MAX_SIZE) candidates.push(task);
+        }
+        if (candidates.length === 0) return [];
+        var readResult = runPdfKitReader(target, report, "glyphs", { rects: [], chars: true });
+        if (!readResult || !readResult.ok || readResult.rotation || !readResult.chars) return [];
+
+        var allCharacters = [];
+        for (var c = 0; c < readResult.chars.length; c++) {
+            var entry = readResult.chars[c];
+            var character = { index: entry[0], text: entry[1], x0: entry[2], y0: entry[3], x1: entry[2] + entry[4], y1: entry[3] + entry[5], paths: [] };
+            if (isBlankText(character.text)) continue;
+            character.isText = isInsideTextRecord(character, textRecords);
+            allCharacters.push(character);
+        }
+        for (var k = 0; k < candidates.length; k++) {
+            var matchedCharacters = findGlyphCharacters(candidates[k].glyphBounds, allCharacters);
+            for (var h = 0; h < matchedCharacters.length; h++) matchedCharacters[h].paths.push(candidates[k]);
+        }
+        var pdfCharacters = [];
+        for (var u = 0; u < allCharacters.length; u++) {
+            if (!allCharacters[u].isText) pdfCharacters.push(allCharacters[u]);
+        }
+
+        /* 書式を借りるテキストがない文字は戻さない。その文字のパスがほかの文字にもかかるときは、その文字も戻さない
+           Characters without text on the same line stay outlined, and so do characters sharing a path with them */
+        for (var e = 0; e < pdfCharacters.length; e++) {
+            if (pdfCharacters[e].paths.length > 0) pdfCharacters[e].neighbor = findLineNeighbor(pdfCharacters[e], textRecords);
+        }
+        var isChanged = true;
+        while (isChanged) {
+            isChanged = false;
+            for (var b = 0; b < pdfCharacters.length; b++) {
+                var blockedCharacter = pdfCharacters[b];
+                if (blockedCharacter.paths.length === 0 || blockedCharacter.neighbor) continue;
+                for (var bp = 0; bp < blockedCharacter.paths.length; bp++) blockedCharacter.paths[bp].isBlocked = true;
+            }
+            for (var w = 0; w < pdfCharacters.length; w++) {
+                var checkedCharacter = pdfCharacters[w];
+                if (!checkedCharacter.neighbor) continue;
+                for (var wp = 0; wp < checkedCharacter.paths.length; wp++) {
+                    if (!checkedCharacter.paths[wp].isBlocked) continue;
+                    checkedCharacter.neighbor = null;
+                    isChanged = true;
+                    break;
+                }
+            }
+        }
+
+        var groups = [];
+        var currentGroup = null;
+        for (var g = 0; g < pdfCharacters.length; g++) {
+            var pdfCharacter = pdfCharacters[g];
+            if (pdfCharacter.paths.length === 0) continue;
+            var neighbor = pdfCharacter.neighbor;
+            if (!neighbor) continue;
+            var isContinued = currentGroup && currentGroup.neighbor === neighbor.record && pdfCharacter.index === currentGroup.lastIndex + 1;
+            if (!isContinued) {
+                currentGroup = { neighbor: neighbor.record, run: neighbor.run, characters: [], lastIndex: -1 };
+                groups.push(currentGroup);
+            }
+            currentGroup.characters.push(pdfCharacter);
+            currentGroup.lastIndex = pdfCharacter.index;
+        }
+
+        var restoredRecords = [];
+        var removedBounds = [];
+        for (var r = 0; r < groups.length; r++) {
+            restoredRecords.push(createRestoredRecord(groups[r]));
+            for (var m = 0; m < groups[r].characters.length; m++) {
+                var paths = groups[r].characters[m].paths;
+                for (var q = 0; q < paths.length; q++) {
+                    if (paths[q].isGlyph) continue;
+                    paths[q].isGlyph = true;
+                    removedBounds.push({ bounds: paths[q].glyphBounds, fill: paths[q].paint.fill, size: groups[r].run.size });
+                    report.counts.glyphPaths++;
+                }
+                report.counts.restoredGlyphs++;
+            }
+        }
+        report.counts.glyphPaths += markGlyphOutlineCopies(tasks, removedBounds);
+        return restoredRecords;
+    }
+
+    /**
+     * 単色の塗り・線か（グラデーション・パターン・なしは false）
+     * @param {Object|null} colorDescription - 色の記述
+     * @returns {boolean} 単色なら true
+     */
+    function isPlainColor(colorDescription) {
+        return !!colorDescription && /^(GRAY|RGB|CMYK|SPOT|LAB)$/.test(colorDescription.space);
+    }
+
+    /**
+     * パスのアンカーポイントの範囲
+     * @param {Array} subpaths - サブパス
+     * @returns {Array} [左, 上, 右, 下]
+     */
+    function getAnchorBounds(subpaths) {
+        var bounds = [Infinity, Infinity, -Infinity, -Infinity];
+        for (var i = 0; i < subpaths.length; i++) {
+            var points = subpaths[i].points;
+            for (var k = 0; k < points.length; k++) {
+                var anchor = points[k][0];
+                bounds = [Math.min(bounds[0], anchor[0]), Math.min(bounds[1], anchor[1]), Math.max(bounds[2], anchor[0]), Math.max(bounds[3], anchor[1])];
+            }
+        }
+        return bounds;
+    }
+
+    /**
+     * PDFKit の文字の位置に、Illustrator のテキストがあるか（文字の中心がテキストの範囲に入るか）
+     * @param {Object} character - PDFKit の文字
+     * @param {Array} textRecords - テキストの記録
+     * @returns {boolean} あれば true
+     */
+    function isInsideTextRecord(character, textRecords) {
+        var centerX = (character.x0 + character.x1) / 2;
+        var centerY = (character.y0 + character.y1) / 2;
+        for (var i = 0; i < textRecords.length; i++) {
+            var bounds = textRecords[i].bounds;
+            if (centerX >= bounds[0] - 0.5 && centerX <= bounds[2] + 0.5 && centerY >= bounds[1] && centerY <= bounds[3]) return true;
+        }
+        return false;
+    }
+
+    /**
+     * パスが表す PDFKit の文字を探す。パスと同じ行（文字の範囲の上下にパスが収まる）で、中心がパスの左右の範囲に入る文字を集め、
+     * パスがそれらの範囲に収まれば、その文字（1文字または続いた数文字）を返す。中心が入る文字がなければ、パスの中心を含む1文字を使う。
+     * 集めた文字に Illustrator のテキストがあるものが混じるとき、文字の番号が続いていないときは使わない
+     * @param {Array} pathBounds - パスの範囲
+     * @param {Array} allCharacters - PDFKit の文字（空白を除く。isText つき）
+     * @returns {Array} 文字（見つからなければ空）
+     */
+    function findGlyphCharacters(pathBounds, allCharacters) {
+        var pathCenter = (pathBounds[0] + pathBounds[2]) / 2;
+        var covered = [];
+        var containing = null;
+        for (var i = 0; i < allCharacters.length; i++) {
+            var character = allCharacters[i];
+            var tolerance = (character.y1 - character.y0) * GLYPH_BOX_TOLERANCE;
+            if (pathBounds[1] < character.y0 - tolerance || pathBounds[3] > character.y1 + tolerance) continue;
+            var center = (character.x0 + character.x1) / 2;
+            if (center >= pathBounds[0] - tolerance && center <= pathBounds[2] + tolerance) covered.push(character);
+            else if (pathCenter >= character.x0 && pathCenter <= character.x1) containing = character;
+        }
+        if (covered.length === 0 && containing) covered.push(containing);
+        if (covered.length === 0) return [];
+        var left = Infinity;
+        var right = -Infinity;
+        for (var k = 0; k < covered.length; k++) {
+            if (covered[k].isText) return [];
+            if (k > 0 && covered[k].index !== covered[k - 1].index + 1 && !isBlankRange(allCharacters, covered[k - 1], covered[k])) return [];
+            left = Math.min(left, covered[k].x0);
+            right = Math.max(right, covered[k].x1);
+        }
+        var slack = (covered[0].y1 - covered[0].y0) * GLYPH_BOX_TOLERANCE;
+        if (pathBounds[0] < left - slack || pathBounds[2] > right + slack) return [];
+        return covered;
+    }
+
+    /**
+     * 2つの PDFKit の文字の間に、空白でない文字がないか（番号が飛んでいても、間が空白だけなら続いているとみなす）
+     * @param {Array} allCharacters - PDFKit の文字（空白を除く）
+     * @param {Object} first - 前の文字
+     * @param {Object} second - 後ろの文字
+     * @returns {boolean} 間が空白だけなら true
+     */
+    function isBlankRange(allCharacters, first, second) {
+        for (var i = 0; i < allCharacters.length; i++) {
+            if (allCharacters[i].index > first.index && allCharacters[i].index < second.index) return false;
+        }
+        return true;
+    }
+
+    /**
+     * 戻す文字と同じ行の、いちばん近い Illustrator のテキスト（横組みのポイント文字）を探す。
+     * 文字の形がそのテキストのベースラインの近く（上は文字サイズ、下は文字サイズの 35% まで）に収まるものだけ
+     * @param {Object} character - PDFKit の文字（paths つき）
+     * @param {Array} textRecords - テキストの記録
+     * @returns {Object|null} { record, run }
+     */
+    function findLineNeighbor(character, textRecords) {
+        var glyphTop = Infinity;
+        var glyphBottom = -Infinity;
+        for (var i = 0; i < character.paths.length; i++) {
+            glyphTop = Math.min(glyphTop, character.paths[i].glyphBounds[1]);
+            glyphBottom = Math.max(glyphBottom, character.paths[i].glyphBounds[3]);
+        }
+        var best = null;
+        var bestDistance = Infinity;
+        for (var k = 0; k < textRecords.length; k++) {
+            var fragment = textRecords[k].fragment;
+            if (!fragment || textRecords[k].isRestored) continue;
+            if (glyphTop < fragment.baseline - fragment.size * 1.05 || glyphBottom > fragment.baseline + fragment.size * 0.35) continue;
+            var distance = character.x0 >= fragment.x1 ? character.x0 - fragment.x1 : (character.x1 <= fragment.x0 ? fragment.x0 - character.x1 : 0);
+            if (distance > fragment.size * GLYPH_NEIGHBOR_DISTANCE || distance >= bestDistance) continue;
+            bestDistance = distance;
+            var runs = textRecords[k].runs;
+            best = { record: textRecords[k], run: character.x0 >= fragment.x1 ? runs[runs.length - 1] : runs[0] };
+        }
+        return best;
+    }
+
+    /**
+     * 戻した文字のまとまりから、テキストの記録を作る。書式は同じ行のテキスト、色は文字の形の塗り
+     * @param {Object} group - { neighbor, run, characters }
+     * @returns {Object} テキストの記録
+     */
+    function createRestoredRecord(group) {
+        var neighbor = group.neighbor;
+        var characters = group.characters;
+        var texts = [];
+        var order = Infinity;
+        for (var i = 0; i < characters.length; i++) {
+            texts.push(characters[i].text);
+            for (var k = 0; k < characters[i].paths.length; k++) order = Math.min(order, characters[i].paths[k].order);
+        }
+        var run = copyRunWithText(group.run, texts.join(""));
+        run.fill = characters[0].paths[0].paint.fill;
+        run.stroke = null;
+        run.tracking = 0;
+        run.baselineShift = 0;
+        var baseline = neighbor.fragment.baseline;
+        var x0 = characters[0].x0;
+        var x1 = characters[characters.length - 1].x1;
+        return {
+            type: "text",
+            order: order,
+            kind: "POINTTEXT",
+            vertical: false,
+            angle: 0,
+            scale: neighbor.scale,
+            anchor: [x0, baseline],
+            bounds: [x0, neighbor.bounds[1], x1, neighbor.bounds[3]],
+            areaBounds: null,
+            runs: [run],
+            paragraphs: neighbor.paragraphs,
+            blend: "NORMAL",
+            isRestored: true
+        };
+    }
+
+    /**
+     * 文字の形と同じ範囲・同じ色の、線だけのパス（太字に見せるための重ね描き）に印をつける
+     * @param {Array} tasks - テキスト以外の作業
+     * @param {Array} removedBounds - 消す文字の形 { bounds, fill, size }
+     * @returns {number} 印をつけた数
+     */
+    function markGlyphOutlineCopies(tasks, removedBounds) {
+        var markedCount = 0;
+        for (var i = 0; i < tasks.length; i++) {
+            var task = tasks[i];
+            if (task.type !== "path" || task.isGlyph || task.clip || !task.paint || task.paint.fill || !isPlainColor(task.paint.stroke)) continue;
+            var bounds = getAnchorBounds(task.subpaths);
+            for (var k = 0; k < removedBounds.length; k++) {
+                var glyph = removedBounds[k];
+                if (task.paint.strokeWidth > glyph.size * 0.1 || serializeToSource(task.paint.stroke) !== serializeToSource(glyph.fill)) continue;
+                if (Math.abs(bounds[0] - glyph.bounds[0]) < 0.05 && Math.abs(bounds[1] - glyph.bounds[1]) < 0.05 && Math.abs(bounds[2] - glyph.bounds[2]) < 0.05 && Math.abs(bounds[3] - glyph.bounds[3]) < 0.05) {
+                    task.isGlyph = true;
+                    markedCount++;
+                    break;
+                }
+            }
+        }
+        return markedCount;
+    }
+
+    /**
+     * 文字に戻したパスを作業から除く
+     * @param {Array} tasks - 作業
+     * @returns {Array} 残す作業
+     */
+    function removeGlyphPaths(tasks) {
+        var keptTasks = [];
+        for (var i = 0; i < tasks.length; i++) {
+            if (!tasks[i].isGlyph) keptTasks.push(tasks[i]);
+        }
+        return keptTasks;
+    }
 
     /**
      * 康煕部首（⼿・⽤ など）を通常の漢字に置き換える
@@ -2917,7 +3256,9 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     function buildTextTasks(textRecords, fragments, options, report) {
         var tasks = [];
         var blankCounter = { count: 0 };
+        var restoredCount = 0;
         for (var i = 0; i < textRecords.length; i++) {
+            if (textRecords[i].isRestored) restoredCount++;
             if (textRecords[i].fragment) continue;
             if (isBlankText(joinRunTexts(textRecords[i].runs))) blankCounter.count++;
             else tasks.push(createStandaloneTextTask(textRecords[i]));
@@ -2927,7 +3268,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         for (var p = 0; p < paragraphs.length; p++) tasks.push(createMergedTextTask(paragraphs[p]));
         report.counts.blankTexts += blankCounter.count;
         if (options.textMerge !== "none") {
-            report.counts.textSources = textRecords.length - blankCounter.count;
+            report.counts.textSources = textRecords.length - blankCounter.count - restoredCount;
             report.counts.textResults = tasks.length;
         }
         return tasks;
@@ -4871,7 +5212,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 paths: 0, images: 0, texts: 0, rasterized: 0, originalImages: 0, psdImages: 0, pngImages: 0, emptyPaths: 0, fillNoneTexts: 0, blankTexts: 0, hidden: 0,
                 skippedLayers: 0, symbols: 0, appearance: 0,
                 overflow: 0, errors: 0, textSources: 0, textResults: 0,
-                reread: 0, rereadFailed: 0, garbledOnWindows: 0, kangxi: 0
+                reread: 0, rereadFailed: 0, garbledOnWindows: 0, kangxi: 0, restoredGlyphs: 0, glyphPaths: 0
             },
             firstError: "",
             missingFonts: [],
@@ -4937,6 +5278,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         if (counts.symbols > 0) lines.push("- " + getLabel("report.symbols", { count: counts.symbols }));
         if (counts.appearance > 0) lines.push("- " + getLabel("report.appearance", { count: counts.appearance }));
         if (counts.reread > 0) lines.push("- " + getLabel("report.reread", { count: counts.reread }));
+        if (counts.restoredGlyphs > 0) lines.push("- " + getLabel("report.restoredGlyphs", { count: counts.restoredGlyphs, paths: counts.glyphPaths }));
         if (counts.rereadFailed > 0) lines.push("- " + getLabel("report.rereadFailed", { count: counts.rereadFailed }));
         if (counts.garbledOnWindows > 0) lines.push("- " + getLabel("report.garbledWindows", { count: counts.garbledOnWindows }));
         if (counts.kangxi > 0) lines.push("- " + getLabel("report.kangxi", { count: counts.kangxi }));

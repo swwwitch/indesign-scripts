@@ -34,6 +34,13 @@ Reads one page of a linked PDF, or one artboard of a linked AI (Illustrator) fil
   - Re-reading garbled text (macOS): text that Illustrator shows as symbols such as "!"#$" is re-read from the PDF's text information
   - Unfilled overprinted copies (used to imitate bold) are removed
   - Kangxi radicals (such as ⼿ and ⽤) are replaced with regular kanji (手, 用)
+- **Turning outlined characters back into text (macOS)**: characters that Illustrator turns into outlines (paths), such as the half-width digits and Latin letters in PDFs exported from Word, are re-read from the PDF's text information (PDFKit), turned back into text and joined with the text on the same line
+  - The font, size and baseline follow the text on the same line; the color comes from the path's fill
+  - So that icons, symbols, rules and other shapes are never removed, a path counts as a character only when all of these hold
+    - It has a plain fill and no stroke (a stroke-only copy of the same shape, used to fake bold, is removed too)
+    - The PDF has a character at that position, and the path fits inside that character's box
+    - Illustrator has no text at that position
+    - Illustrator has text on the same line
 - **Positioning**: the position is corrected even when the placed box differs from the page size, for example when the PDF is cropped to the bounding box. The scale of the placed graphic is kept
 - Shows the number of created objects, missing fonts and points to check when done
 
@@ -68,6 +75,8 @@ Reads one page of a linked PDF, or one artboard of a linked AI (Illustrator) fil
 - Type on a path in AI files becomes an image, not editable text.
 - Template layers in AI files are skipped as non-printing layers. Layer visibility changed in InDesign's Object Layer Options is not reflected.
 - Re-reading garbled text works on macOS only. On Windows, the result tells you when some text looks garbled.
+- Turning outlined characters back into text works on macOS only. On Windows they stay as paths, as before.
+- Characters with no Illustrator text on the same line (such as a line of digits only) stay as outlines. Restored characters take the font of the text on the same line, so the font differs from the original.
 - The following are not reproduced:
   - Opacity, effects (such as drop shadows) and opacity masks
   - Clipping of the part of a text frame that extends past the artboard
@@ -90,13 +99,14 @@ Reads one page of a linked PDF, or one artboard of a linked AI (Illustrator) fil
 | Item | Details |
 | --- | --- |
 | File | `jsx/misc/IdConvertPlacedPdfToObjects.jsx` |
-| Version | v1.2.0 |
+| Version | v1.3.0 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-12 |
-| Last updated | 2026-12-12 |
+| Last updated | 2026-12-13 |
 
 ### Update History
 
+- v1.3.0 (2026-12-13) Characters that Illustrator turns into outlines (such as the half-width digits and Latin letters in PDFs exported from Word) are re-read with PDFKit and turned back into text (macOS)
 - v1.2.0 (2026-12-12) Images linked in an AI file are placed from the original image files instead of being exported as PNG. Body text in PDFs exported from Word no longer splits into separate frames at first-line indents and short last lines; it is gathered into paragraphs, and lines that reach the right edge are rewrapped by InDesign. Text made only of spaces no longer becomes a text frame
 - v1.1.2 (2026-12-12) Renamed the option "Insert spaces where text is joined" to "Keep gaps as spaces"
 - v1.1.1 (2026-12-12) Paths under a clipping mask that does not cut them are now created as they are, not inside a frame
