@@ -16,10 +16,15 @@ Reads one page of a linked PDF, or one artboard of a linked AI (Illustrator) fil
   - Linear and radial gradients are rebuilt as gradient swatches
   - Fills that cannot be rebuilt, such as patterns and freeform gradients, are placed as images
 - **Images**: images in the placed file are exported as PNG files and placed as links, with their clipping mask shapes
+  - Images linked in an AI file (JPEG, TIFF, PSD, PNG, GIF, BMP and so on) are not exported; the original image files are placed as links, with the same position and size as in Illustrator
+  - Embedded images, missing links, rotated, sheared or flipped images, and placed PDF, AI, EPS, SVG and similar files become PNG files. The result shows how many, by reason
 - **Text**: rebuilt as editable text frames
   - Font, size, tracking, leading, color, horizontal and vertical scale, alignment, indents, space before and after, and rotation
   - Paragraph and character styles are created and applied
 - **Merging split text**: text in PDFs is often split into lines, words or single characters; it is joined into lines and paragraphs
+  - Left-aligned body text is split into paragraphs at first-line indents (0 to 3 characters), and the indent becomes the paragraph's first-line indent
+  - A line that reaches the right edge runs on into the next line without a break, so InDesign rewraps it. A line that stops short of the right edge ends with a forced line break
+  - Text made only of spaces (such as the spaces at the ends of lines in Word PDFs) does not become a text frame. Spaces inside a line are kept
 - **AI files**: AI files saved with Create PDF Compatible File turned on are opened as Illustrator documents and converted
   - The page (artboard) placed in InDesign is converted. Objects that extend past the artboard are clipped to the artboard
   - Symbols are broken apart and rebuilt as paths and other objects
@@ -42,7 +47,7 @@ Reads one page of a linked PDF, or one artboard of a linked AI (Illustrator) fil
 ### Options
 
 - **Text**
-  - Merge into paragraphs (default): joins nearby text on the same line, then gathers stacked lines into one paragraph
+  - Merge into paragraphs (default): joins nearby text on the same line, then gathers stacked lines into one text frame. Left-aligned body text is split into paragraphs at indented lines
   - Merge into lines: joins nearby text on the same line only
   - Do not merge: keeps the text split as it is in the placed file
   - Keep gaps as spaces (on by default): when joining text on the same line, inserts full-width or regular spaces matching each original gap; when off, the text is closed up. Not available with Do not merge
@@ -69,9 +74,14 @@ Reads one page of a linked PDF, or one artboard of a linked AI (Illustrator) fil
   - Rotation and shear of the placed frame
   - The start offset of dashed lines
 - Rotated text is not merged.
+- Paragraphs whose lines run on are wrapped with InDesign's Adobe Japanese Single-line Composer. When fonts are substituted, the line breaks may differ from the original.
+- In text whose paragraphs have no first-line indent, a paragraph whose last line reaches the right edge runs on into the next paragraph.
+- Text made only of spaces is not created; the count appears under Not created in the result (also with Do not merge).
 - When Illustrator reads vertical text in a PDF as single horizontal characters, the result is a paragraph with a line break after each character instead of a vertical story. It looks the same as the original.
 - Elliptical radial gradients are approximated with circular ones.
-- Embedded images and rasterized objects become RGB PNG files. They are saved in the `IdConvertPlacedPdfToObjects` folder in `Folder.userData` (~/Library/Application Support on Mac), in a separate folder for each run.
+- Only images whose original file is found and that are not rotated, sheared or flipped are placed from the original file.
+- When a PSD is placed from the original file, InDesign shows its default layers. Layer visibility can differ from the placement in Illustrator, so compare with the original.
+- Images exported as PNG and rasterized objects become RGB. They are saved in the `IdConvertPlacedPdfToObjects` folder in `Folder.userData` (~/Library/Application Support on Mac), in a separate folder for each run.
 - Spot colors are used only when a swatch with the same name exists in the document. Otherwise they become process colors.
 - Font name matches are saved to `font-map.txt` in the same folder and reused next time.
 
@@ -80,13 +90,14 @@ Reads one page of a linked PDF, or one artboard of a linked AI (Illustrator) fil
 | Item | Details |
 | --- | --- |
 | File | `jsx/misc/IdConvertPlacedPdfToObjects.jsx` |
-| Version | v1.1.2 |
+| Version | v1.2.0 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-12 |
 | Last updated | 2026-12-12 |
 
 ### Update History
 
+- v1.2.0 (2026-12-12) Images linked in an AI file are placed from the original image files instead of being exported as PNG. Body text in PDFs exported from Word no longer splits into separate frames at first-line indents and short last lines; it is gathered into paragraphs, and lines that reach the right edge are rewrapped by InDesign. Text made only of spaces no longer becomes a text frame
 - v1.1.2 (2026-12-12) Renamed the option "Insert spaces where text is joined" to "Keep gaps as spaces"
 - v1.1.1 (2026-12-12) Paths under a clipping mask that does not cut them are now created as they are, not inside a frame
 - v1.1.0 (2026-12-12): Supports AI files that contain PDF content. The options dialog box was rebuilt into three panels, Text, Fills and Original Placement (fixed joining gaps; resolution chosen from 150, 300 or 600 ppi)

@@ -8,7 +8,7 @@ Name=配置した PDF・AI ファイルをオブジェクトに変換
 Name[en]=Convert a Placed PDF or AI File to Objects
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.1.2
+Version=1.2.0
 Release-Date=2026-12-12
 Tags=misc,その他
 X-com.swwwitch-Script-Name=IdConvertPlacedPdfToObjects
@@ -29,9 +29,13 @@ SCRIPTMETA-END
 ### 注意 / Notes
 - Illustrator が必要です（InDesign と同じ世代を優先して使います）。文字化けの読み直しは macOS だけです
 - AI ファイルは［PDF 互換ファイルを作成］をオンにして保存したものだけが対象です。Illustrator のドキュメントとして開き、保存せずに閉じます
+- AI ファイルにリンク配置された画像は、元のファイルがあり回転・シアー・反転がなければ、PNG にせず元の画像ファイルで配置します
+- 左揃えの本文は1行目の字下げで段落を分け、右端まで届いた行は改行せずにつないで InDesign で折り返します。空白だけのテキストは作りません
 - 不透明度・効果（ドロップシャドウなど）・不透明マスク、AI ファイルの複数の塗り・線とブラシ、配置フレームの回転・シアーは再現しません
 - Illustrator is required. Re-reading garbled text works on macOS only
 - AI files must be saved with Create PDF Compatible File on. They are opened as Illustrator documents and closed without saving
+- Images linked in an AI file are placed from the original image files when the file is found and the image is not rotated, sheared or flipped
+- Left-aligned body text is split into paragraphs at first-line indents, and lines that reach the right edge run on so InDesign rewraps them. Text made only of spaces is not created
 - Opacity, effects, opacity masks, multiple fills and strokes and brushes in AI files, and the rotation or shear of the placed frame are not reproduced
 */
 
@@ -79,7 +83,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.1.2",
+    "Version": "1.2.0",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-12-12",
     "Name": "配置した PDF・AI ファイルをオブジェクトに変換",
@@ -135,6 +139,11 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     var RESOLUTION_CHOICES = [150, 300, 600]; /* 画像の解像度の選択肢（ppi）/ resolution choices */
     var HORIZONTAL_GAP = 2;                  /* 同じ行でつなぐ間隔（文字サイズの倍数）/ joining gap on a line (× font size) */
     var VERTICAL_GAP = 1.5;                  /* 段落にまとめる行の間隔（行送りの倍数）/ joining gap between lines (× leading) */
+    var MAX_FIRST_LINE_INDENT = 3;           /* 段落の1行目の字下げとみなす幅の上限（文字サイズの倍数）/ max first-line indent (× font size) */
+    var RIGHT_EDGE_TOLERANCE = 0.5;          /* 行が段落の右端に届いたとみなす差（文字サイズの倍数）/ how close to the right edge a filled line ends (× font size) */
+    var MIN_REFLOW_WIDTH = 8;                /* 改行せずにつなぐ段落の幅の下限（文字サイズの倍数）/ min paragraph width for running lines on (× font size) */
+    var LIST_MARK_PATTERN = /^[\u25c6\u25c7\u25a0\u25a1\u25cf\u25cb\u25ce\u2022\u30fb\u203b\u2605\u2606\u25b6\u25b7\u25ba\u25b8\-\u2013\u2014*\uff0a\u2460-\u2473]/; /* 箇条書きの行頭記号（◆■●・※★▶ - ① など）/ list marks */
+    var BLANK_TEXT_PATTERN = /^[\s\u0000-\u001f  -​　﻿]*$/; /* 空白・制御文字だけのテキスト / whitespace and control characters only */
     var ILLUSTRATOR_TIMEOUT_SECONDS = 600;   /* Illustrator を待つ上限 / how long to wait for Illustrator */
     var ILLUSTRATOR_LAUNCH_SECONDS = 180;    /* 起動を待つ上限 / how long to wait for Illustrator to launch */
     var POLL_INTERVAL_MS = 250;
@@ -425,6 +434,15 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             paths: { ja: "パス", en: "Paths" },
             images: { ja: "画像", en: "Images" },
             texts: { ja: "テキスト", en: "Text frames" },
+            originalImages: { ja: "うち元の画像ファイルで配置したもの", en: "Placed from the original image files (included in images)" },
+            pngImages: { ja: "うち PNG に書き出した画像", en: "Images exported as PNG (included in images)" },
+            pngReasons: {
+                embedded: { ja: "埋め込み", en: "embedded" },
+                pdfImage: { ja: "PDF の中の画像", en: "images in the PDF" },
+                missingLink: { ja: "リンク切れ", en: "missing links" },
+                transformed: { ja: "回転・シアー・反転", en: "rotated, sheared or flipped" },
+                placedDocument: { ja: "PDF・AI・EPS などのファイル", en: "PDF, AI, EPS and similar files" }
+            },
             rasterized: { ja: "うち画像にしたもの", en: "Rasterized objects (included in images)" },
             rasterReasons: {
                 pattern: { ja: "パターン", en: "patterns" },
@@ -442,6 +460,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             notCreated: { ja: "作らなかったもの", en: "Not created" },
             emptyPaths: { ja: "塗りも線もないパス", en: "Paths without fill or stroke" },
             fillNoneTexts: { ja: "塗りのないテキスト（重ね描き）", en: "Text without fill (overprinted copies)" },
+            blankTexts: { ja: "空白だけのテキスト", en: "Text with only spaces or line breaks" },
             hiddenItems: { ja: "非表示のオブジェクト", en: "Hidden objects" },
             skippedLayers: { ja: "非表示・プリントしないレイヤー（テンプレートを含む）", en: "Hidden and non-printing layers (including templates)" },
             overflow: { ja: "あふれを解消できなかったテキスト", en: "Text frames still overflowing" },
@@ -470,7 +489,9 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             checkImages: { ja: "画像にしたもの（パターン・グラデーションなど）の解像度と見た目", en: "Resolution and look of the rasterized objects" },
             checkEffects: { ja: "不透明度・効果・不透明マスクは再現していないので、元と見比べる", en: "Opacity, effects and opacity masks are not reproduced; compare with the original" },
             checkAppearance: { ja: "AI ファイルの複数の塗り・線、ブラシは、基本の塗りと線だけになっているので、元と見比べる", en: "Multiple fills and strokes and brushes in an AI file become the basic fill and stroke only; compare with the original" },
-            checkColors: { ja: "カラーとスウォッチ（画像は RGB の PNG になっています）", en: "Colors and swatches (images are RGB PNG files)" }
+            checkPsdLayers: { ja: "PSD のレイヤーの表示（InDesign の配置では初期値の表示になります）", en: "Layer visibility of PSD files (InDesign shows the default layers)" },
+            checkColors: { ja: "カラーとスウォッチ", en: "Colors and swatches" },
+            checkColorsPng: { ja: "カラーとスウォッチ（PNG に書き出した画像は RGB になっています）", en: "Colors and swatches (images exported as PNG are RGB)" }
         }
     };
 
@@ -1824,6 +1845,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         var workLayerName = "IdConvertPlacedPdfToObjects work";
         var workLayer = null;
         var artboardMask = null;
+        var rasterExtensions = { jpg: true, jpeg: true, jpe: true, tif: true, tiff: true, psd: true, psb: true, png: true, gif: true, bmp: true };
         var pdfOptions = app.preferences.PDFFileOptions;
         var savedPageToOpen = pdfOptions.pageToOpen;
         var savedCropBox = pdfOptions.pDFCropToBox;
@@ -2060,14 +2082,20 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             }
             return imageFile.fsName;
         }
-        function addImage(item, clipMask, reason, inheritedBlend) {
-            var record = { type: "image", order: nextOrder(), file: "", bounds: toLocalBounds(item.visibleBounds), clip: clipMask, reason: reason, blend: "NORMAL" };
+        function readBlend(item, inheritedBlend) {
+            var blend = "NORMAL";
             try {
-                record.blend = enumName(item.blendingMode);
+                blend = enumName(item.blendingMode);
             } catch (blendError) {
-                record.blend = "NORMAL";
+                blend = "NORMAL";
             }
-            if (record.blend === "NORMAL" && inheritedBlend) record.blend = inheritedBlend;
+            return (blend === "NORMAL" && inheritedBlend) ? inheritedBlend : blend;
+        }
+        function addImage(item, clipMask, reason, inheritedBlend, pngReason) {
+            var record = {
+                type: "image", order: nextOrder(), file: "", original: false, bounds: toLocalBounds(item.visibleBounds), clip: clipMask,
+                reason: reason, pngReason: reason ? "" : (pngReason || ""), blend: readBlend(item, inheritedBlend)
+            };
             try {
                 record.file = captureItem(item);
             } catch (captureError) {
@@ -2077,6 +2105,46 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             }
             if (reason) result.rasterReasons[reason] = (result.rasterReasons[reason] || 0) + 1;
             result.items.push(record);
+        }
+        function findLinkedFile(item) {
+            var linkedFile = null;
+            try {
+                linkedFile = item.file;
+            } catch (fileError) {
+                linkedFile = null;
+            }
+            return (linkedFile && linkedFile.exists) ? linkedFile : null;
+        }
+        function isUprightPlacement(matrix) {
+            var tolerance = (Math.abs(matrix.mValueA) + Math.abs(matrix.mValueD)) * 0.0001;
+            return Math.abs(matrix.mValueB) <= tolerance && Math.abs(matrix.mValueC) <= tolerance && matrix.mValueA > 0 && matrix.mValueD < 0;
+        }
+        function addPlacedImage(item, clipMask, inheritedBlend) {
+            var linkedFile = findLinkedFile(item);
+            if (!linkedFile) {
+                addImage(item, clipMask, "", inheritedBlend, "missingLink");
+                return;
+            }
+            var extensionMatch = linkedFile.name.match(/[.]([A-Za-z0-9]+)$/);
+            var extension = extensionMatch ? extensionMatch[1].toLowerCase() : "";
+            if (!rasterExtensions[extension]) {
+                addImage(item, clipMask, "", inheritedBlend, "placedDocument");
+                return;
+            }
+            var isUpright = false;
+            try {
+                isUpright = isUprightPlacement(item.matrix);
+            } catch (matrixError) {
+                isUpright = false;
+            }
+            if (!isUpright) {
+                addImage(item, clipMask, "", inheritedBlend, "transformed");
+                return;
+            }
+            result.items.push({
+                type: "image", order: nextOrder(), file: linkedFile.fsName, original: true, extension: extension,
+                bounds: toLocalBounds(item.geometricBounds), clip: clipMask, reason: "", pngReason: "", blend: readBlend(item, inheritedBlend)
+            });
         }
         function addPath(item, subpaths, paintSource, clipMask, inheritedBlend) {
             var paint = readPaint(paintSource, inheritedBlend);
@@ -2208,8 +2276,11 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 addPath(item, subpaths, item.pathItems[0], clipMask, inheritedBlend);
             } else if (kind === "TextFrame") {
                 addText(item, inheritedBlend);
-            } else if (kind === "RasterItem" || kind === "PlacedItem") {
-                addImage(item, clipMask, "", inheritedBlend);
+            } else if (kind === "PlacedItem") {
+                if (isAi) addPlacedImage(item, clipMask, inheritedBlend);
+                else addImage(item, clipMask, "", inheritedBlend, "pdfImage");
+            } else if (kind === "RasterItem") {
+                addImage(item, clipMask, "", inheritedBlend, isAi ? "embedded" : "pdfImage");
             } else if (kind === "SymbolItem") {
                 processSymbol(item, clipMask, inheritedBlend);
             } else if (kind === "GraphItem") {
@@ -2845,14 +2916,18 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      */
     function buildTextTasks(textRecords, fragments, options, report) {
         var tasks = [];
+        var blankCounter = { count: 0 };
         for (var i = 0; i < textRecords.length; i++) {
-            if (!textRecords[i].fragment) tasks.push(createStandaloneTextTask(textRecords[i]));
+            if (textRecords[i].fragment) continue;
+            if (isBlankText(joinRunTexts(textRecords[i].runs))) blankCounter.count++;
+            else tasks.push(createStandaloneTextTask(textRecords[i]));
         }
-        var lines = buildLines(fragments, options);
+        var lines = buildLines(fragments, options, blankCounter);
         var paragraphs = options.textMerge === "paragraphs" ? buildParagraphs(lines, options) : wrapLinesAsParagraphs(lines);
         for (var p = 0; p < paragraphs.length; p++) tasks.push(createMergedTextTask(paragraphs[p]));
+        report.counts.blankTexts += blankCounter.count;
         if (options.textMerge !== "none") {
-            report.counts.textSources = textRecords.length;
+            report.counts.textSources = textRecords.length - blankCounter.count;
             report.counts.textResults = tasks.length;
         }
         return tasks;
@@ -2943,15 +3018,18 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     }
 
     /**
-     * 断片を行にする。同じベースラインで、横の間隔が設定以下のものをつなぐ（結合しないときは断片ごとに1行）
+     * 断片を行にする。同じベースラインで、横の間隔が設定以下のものをつなぐ（結合しないときは断片ごとに1行）。
+     * つなぐかどうかは空白だけの断片も含めた位置で決め、そのあとで行頭・行末の空白だけの断片を外す
      * @param {Array} fragments - 断片
      * @param {Object} options - オプション
+     * @param {Object} blankCounter - 外した空白だけの断片の数 { count }
      * @returns {Array} 行 { fragments, runs, x0, x1, baseline, size, leading, order, scale }
      */
-    function buildLines(fragments, options) {
+    function buildLines(fragments, options, blankCounter) {
         var lines = [];
         var rows = groupFragmentsByBaseline(fragments);
         for (var r = 0; r < rows.length; r++) {
+            var rowLines = [];
             var currentLine = null;
             var rowFragments = rows[r].fragments;
             for (var i = 0; i < rowFragments.length; i++) {
@@ -2960,11 +3038,45 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                     appendFragmentToLine(currentLine, fragment, options);
                 } else {
                     currentLine = createLine(fragment);
-                    lines.push(currentLine);
+                    rowLines.push(currentLine);
                 }
+            }
+            for (var k = 0; k < rowLines.length; k++) {
+                var trimmedLine = trimBlankFragments(rowLines[k], options, blankCounter);
+                if (trimmedLine) lines.push(trimmedLine);
             }
         }
         return lines;
+    }
+
+    /**
+     * 行頭・行末の空白だけの断片（Word の行末のスペースなど）を外した行を返す。行の途中の空白は残す
+     * @param {Object} line - 行
+     * @param {Object} options - オプション
+     * @param {Object} blankCounter - 外した断片の数 { count }
+     * @returns {Object|null} 行。空白だけの行なら null
+     */
+    function trimBlankFragments(line, options, blankCounter) {
+        var fragments = line.fragments;
+        var first = 0;
+        var last = fragments.length - 1;
+        while (first <= last && isBlankText(joinRunTexts(fragments[first].record.runs))) first++;
+        while (last >= first && isBlankText(joinRunTexts(fragments[last].record.runs))) last--;
+        blankCounter.count += fragments.length - (last - first + 1);
+        if (first > last) return null;
+        if (first === 0 && last === fragments.length - 1) return line;
+        var trimmedLine = createLine(fragments[first]);
+        for (var i = first + 1; i <= last; i++) appendFragmentToLine(trimmedLine, fragments[i], options);
+        return trimmedLine;
+    }
+
+    /**
+     * 空白・制御文字だけのテキストか
+     * @param {string} text - 文字列
+     * @returns {boolean} 空白だけなら true
+     */
+    function isBlankText(text) {
+        return BLANK_TEXT_PATTERN.test(text);
     }
 
     /**
@@ -3105,6 +3217,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             }
             if (bestParagraph) {
                 if (bestParagraph.lines.length === 1) bestParagraph.lineGap = bestGap;
+                if (bestAlign === "left") bestParagraph.left = matchLeftEdge(bestParagraph, line).left;
                 bestParagraph.lines.push(line);
                 bestParagraph.align = bestAlign;
             } else {
@@ -3139,24 +3252,62 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     }
 
     /**
-     * 段落の最後の行と新しい行で、揃えがそろっているかを調べる
+     * 段落の最後の行と新しい行で、揃えがそろっているかを調べる。
+     * 左揃えは、段落の1行目の字下げ（0〜3文字）があっても、そろっているとみなす
      * @param {Object} paragraph - 段落
      * @param {Object} line - 新しい行
      * @returns {string} "left" / "center" / "right"。そろわなければ空文字
      */
     function findSharedAlignment(paragraph, line) {
         var lastLine = paragraph.lines[paragraph.lines.length - 1];
-        var tolerance = Math.max(1, Math.min(line.size, lastLine.size) * 0.3);
+        var tolerance = getEdgeTolerance(line, lastLine);
         var isLeft = Math.abs(line.x0 - lastLine.x0) <= tolerance;
+        var isIndentedLeft = matchLeftEdge(paragraph, line) !== null;
         var isRight = Math.abs(line.x1 - lastLine.x1) <= tolerance;
         var isCenter = Math.abs((line.x0 + line.x1) / 2 - (lastLine.x0 + lastLine.x1) / 2) <= tolerance;
-        if (paragraph.align === "left" || paragraph.align === "justify") return isLeft ? "left" : "";
+        if (paragraph.align === "left" || paragraph.align === "justify") return isIndentedLeft ? "left" : "";
         if (paragraph.align === "center") return isCenter ? "center" : "";
         if (paragraph.align === "right") return isRight ? "right" : "";
         if (isLeft) return "left";
         if (isCenter) return "center";
+        if (isIndentedLeft) return "left";
         if (isRight) return "right";
         return "";
+    }
+
+    /**
+     * 揃えの比較で、端がそろっているとみなす差
+     * @param {Object} firstLine - 行
+     * @param {Object} secondLine - 行
+     * @returns {number} 差（pt）
+     */
+    function getEdgeTolerance(firstLine, secondLine) {
+        return Math.max(1, Math.min(firstLine.size, secondLine.size) * 0.3);
+    }
+
+    /**
+     * 新しい行の左端が、段落の左端（字下げしていない行の左端）にそろうか、字下げした1行目の位置にあるかを調べる。
+     * 段落の左端がまだ決まっていない（どの行も同じ左端）ときは、0〜3文字左にずれた行で左端が決まる
+     * @param {Object} paragraph - 段落 { lines, left }
+     * @param {Object} line - 新しい行
+     * @returns {Object|null} { left: 段落の左端（未定なら undefined） }。そろわなければ null
+     */
+    function matchLeftEdge(paragraph, line) {
+        var lastLine = paragraph.lines[paragraph.lines.length - 1];
+        var tolerance = getEdgeTolerance(line, lastLine);
+        var maxIndent = Math.min(line.size, lastLine.size) * MAX_FIRST_LINE_INDENT + tolerance;
+        var left = paragraph.left;
+        if (left === undefined) {
+            var shift = lastLine.x0 - line.x0;
+            if (Math.abs(shift) <= tolerance) return { left: undefined };
+            /* 字下げした行は、次の行と同じくらい右まで届く（見出しと本文のような組み合わせを除く）/ an indented first line reaches about as far right as the line after it */
+            if (shift > 0 && shift <= maxIndent && lastLine.x1 >= line.x1 - tolerance) return { left: line.x0 };
+            if (shift < 0 && -shift <= maxIndent && line.x1 >= lastLine.x1 - tolerance) return { left: lastLine.x0 };
+            return null;
+        }
+        var indent = line.x0 - left;
+        if (Math.abs(indent) <= tolerance || (indent > 0 && indent <= maxIndent)) return { left: left };
+        return null;
     }
 
     /**
@@ -3175,49 +3326,175 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     }
 
     /**
-     * 結合した段落から作業を作る（行は強制改行でつなぐ）
-     * @param {Object} paragraph - 段落
+     * 結合した行のまとまりから作業を作る。左揃えのまとまりは、字下げした行で段落を分け、
+     * 右端まで届いた行は改行せずに次の行へつなぐ（InDesign で折り返す）。それ以外の行は強制改行でつなぐ
+     * @param {Object} paragraph - 行のまとまり { lines, align, left }
      * @returns {Object} テキストの作業
      */
     function createMergedTextTask(paragraph) {
+        var lines = paragraph.lines;
+        var joins = planLineJoins(paragraph);
+        var paragraphSpecs = [];
         var runs = [];
         var lineLeadings = [];
         var lineBaselines = [];
         var x0 = Infinity;
         var x1 = -Infinity;
         var order = 0;
-        for (var i = 0; i < paragraph.lines.length; i++) {
-            var line = paragraph.lines[i];
-            if (i > 0) {
-                var previousRun = runs[runs.length - 1];
-                runs.push(copyRunWithText(previousRun, "\n"));
+        var startIndex = 0;
+        var hasSoftJoin = false;
+        var isReflowed = false;
+        for (var i = 0; i < lines.length; i++) {
+            var line = lines[i];
+            if (joins[i] === "paragraph") {
+                paragraphSpecs.push(createMergedParagraphSpec(paragraph, startIndex, runs, lineLeadings, hasSoftJoin));
+                startIndex = i;
+                runs = [];
+                lineLeadings = [];
+                hasSoftJoin = false;
+            } else if (joins[i] === "soft") {
+                var softSpace = getSoftJoinText(runs[runs.length - 1].text, line.runs[0].text);
+                if (softSpace) runs.push(copyRunWithText(runs[runs.length - 1], softSpace));
+                hasSoftJoin = true;
+                isReflowed = true;
+            } else if (joins[i] === "line") {
+                runs.push(copyRunWithText(runs[runs.length - 1], "\n"));
             }
             for (var r = 0; r < line.runs.length; r++) runs.push(line.runs[r]);
+            if (joins[i] !== "soft") lineLeadings.push(i > 0 ? line.baseline - lines[i - 1].baseline : 0);
             lineBaselines.push(line.baseline);
-            lineLeadings.push(i > 0 ? line.baseline - paragraph.lines[i - 1].baseline : 0);
             x0 = Math.min(x0, line.x0);
             x1 = Math.max(x1, line.x1);
             order = Math.max(order, line.order);
         }
-        if (lineLeadings.length > 1) lineLeadings[0] = lineLeadings[1];
-        else lineLeadings[0] = paragraph.lines[0].leading;
-        var firstLine = paragraph.lines[0];
+        paragraphSpecs.push(createMergedParagraphSpec(paragraph, startIndex, runs, lineLeadings, hasSoftJoin));
+        if (lines.length > 1) paragraphSpecs[0].lineLeadings[0] = lines[1].baseline - lines[0].baseline;
+        else paragraphSpecs[0].lineLeadings[0] = lines[0].leading;
+        var firstLine = lines[0];
+        var left = paragraph.left !== undefined ? paragraph.left : x0;
+        if (isReflowed) x1 = findRightEdge(lines);
         return {
             type: "text",
             order: order,
-            paragraphs: [createParagraphSpec(runs, firstLine.paragraphAttributes, paragraph.align, lineLeadings, firstLine.scale)],
+            paragraphs: paragraphSpecs,
             vertical: false,
             angle: 0,
             kind: "POINTTEXT",
             anchor: [x0, firstLine.baseline],
-            bounds: [x0, firstLine.baseline - firstLine.size, x1, paragraph.lines[paragraph.lines.length - 1].baseline + firstLine.size * 0.3],
+            bounds: [x0, firstLine.baseline - firstLine.size, x1, lines[lines.length - 1].baseline + firstLine.size * 0.3],
             areaBounds: null,
             blend: "NORMAL",
-            align: paragraph.align || "left",
+            align: isReflowed ? "justify" : (paragraph.align || "left"),
             lineBaselines: lineBaselines,
+            reflow: isReflowed,
             x0: x0,
-            x1: x1
+            x1: x1,
+            firstLineX0: isIndentedLine(paragraph, firstLine, left) ? firstLine.x0 : x0
         };
+    }
+
+    /**
+     * 行のまとまりの中で、各行を前の行にどうつなぐかを決める。
+     * "paragraph" = 字下げした行なので段落を分ける、"soft" = 前の行が右端まで届いたので改行しない、"line" = 強制改行
+     * @param {Object} paragraph - 行のまとまり
+     * @returns {Array} 行ごとのつなぎ方（1行目は ""）
+     */
+    function planLineJoins(paragraph) {
+        var lines = paragraph.lines;
+        var joins = [""];
+        var isLeftAligned = paragraph.align === "left" || paragraph.align === "justify";
+        var left = paragraph.left;
+        var rightEdge = isLeftAligned ? findRightEdge(lines) : null;
+        if (rightEdge !== null && rightEdge - getLeftEdge(paragraph) < lines[0].size * MIN_REFLOW_WIDTH) rightEdge = null;
+        for (var i = 1; i < lines.length; i++) {
+            var previousLine = lines[i - 1];
+            var isFilled = rightEdge !== null && previousLine.x1 >= rightEdge - previousLine.size * RIGHT_EDGE_TOLERANCE;
+            if (isLeftAligned && left !== undefined && isIndentedLine(paragraph, lines[i], left)) joins.push("paragraph");
+            else if (isFilled && !LIST_MARK_PATTERN.test(lines[i].runs[0].text)) joins.push("soft");
+            else joins.push("line");
+        }
+        return joins;
+    }
+
+    /**
+     * 行のまとまりの左端（字下げしていない行の左端）
+     * @param {Object} paragraph - 行のまとまり
+     * @returns {number} 左端の x
+     */
+    function getLeftEdge(paragraph) {
+        if (paragraph.left !== undefined) return paragraph.left;
+        var left = Infinity;
+        for (var i = 0; i < paragraph.lines.length; i++) left = Math.min(left, paragraph.lines[i].x0);
+        return left;
+    }
+
+    /**
+     * 行が段落の左端より右から始まっている（字下げしている）か
+     * @param {Object} paragraph - 行のまとまり
+     * @param {Object} line - 行
+     * @param {number} left - 段落の左端
+     * @returns {boolean} 字下げしていれば true
+     */
+    function isIndentedLine(paragraph, line, left) {
+        return paragraph.left !== undefined && line.x0 - left > getEdgeTolerance(line, line);
+    }
+
+    /**
+     * 行のまとまりの右端（2行以上の右端がそろう位置のうち、いちばん右）を返す。
+     * 句読点のぶら下がりのように1行だけ飛び出した右端は使わない
+     * @param {Array} lines - 行
+     * @returns {number|null} 右端の x。そろう行がなければ null
+     */
+    function findRightEdge(lines) {
+        var rightEdge = null;
+        for (var i = 0; i < lines.length; i++) {
+            var tolerance = lines[i].size * RIGHT_EDGE_TOLERANCE;
+            var count = 0;
+            for (var k = 0; k < lines.length; k++) {
+                if (Math.abs(lines[k].x1 - lines[i].x1) <= tolerance) count++;
+            }
+            if (count >= 2 && (rightEdge === null || lines[i].x1 > rightEdge)) rightEdge = lines[i].x1;
+        }
+        return rightEdge;
+    }
+
+    /**
+     * 改行せずにつなぐ2行の間に入れる文字（欧文どうしなら半角スペース、それ以外は入れない）
+     * @param {string} beforeText - 前の行の最後の文字列
+     * @param {string} afterText - 次の行の最初の文字列
+     * @returns {string} 入れる文字（入れないときは空文字）
+     */
+    function getSoftJoinText(beforeText, afterText) {
+        if (!beforeText || !afterText || /[\s\-]$/.test(beforeText) || /^\s/.test(afterText)) return "";
+        var beforeCode = beforeText.charCodeAt(beforeText.length - 1);
+        var afterCode = afterText.charCodeAt(0);
+        return beforeCode < 0x2E80 && afterCode < 0x2E80 ? " " : "";
+    }
+
+    /**
+     * 行のまとまりの中の1つの段落の指定を作る（1行目の字下げを段落の1行目インデントにする）
+     * @param {Object} paragraph - 行のまとまり
+     * @param {number} startIndex - 段落の最初の行の番号
+     * @param {Array} runs - 文字の並び
+     * @param {Array} lineLeadings - 強制改行で分けた行ごとの行送り
+     * @param {boolean} hasSoftJoin - 改行せずにつないだ行があるか
+     * @returns {Object} 段落の指定
+     */
+    function createMergedParagraphSpec(paragraph, startIndex, runs, lineLeadings, hasSoftJoin) {
+        var firstLine = paragraph.lines[startIndex];
+        var attributes = firstLine.paragraphAttributes;
+        if (paragraph.left !== undefined) {
+            var sourceAttributes = firstLine.paragraphAttributes || { justification: "LEFT", leftIndent: 0, rightIndent: 0, firstLineIndent: 0, spaceBefore: 0, spaceAfter: 0 };
+            attributes = {};
+            for (var key in sourceAttributes) {
+                if (sourceAttributes.hasOwnProperty(key)) attributes[key] = sourceAttributes[key];
+            }
+            attributes.firstLineIndent = isIndentedLine(paragraph, firstLine, paragraph.left) ? (firstLine.x0 - paragraph.left) / firstLine.scale[0] : 0;
+        }
+        var align = hasSoftJoin ? "justify" : paragraph.align;
+        var paragraphSpec = createParagraphSpec(runs, attributes, align, lineLeadings, firstLine.scale);
+        if (hasSoftJoin) paragraphSpec.reflow = true;
+        return paragraphSpec;
     }
 
     /**
@@ -3447,6 +3724,13 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             var imageFrame = buildImage(task, context);
             context.report.counts.images++;
             if (task.reason) context.report.counts.rasterized++;
+            if (task.original) {
+                context.report.counts.originalImages++;
+                if (task.extension === "psd" || task.extension === "psb") context.report.counts.psdImages++;
+            } else if (task.pngReason) {
+                context.report.counts.pngImages++;
+                context.report.pngReasons[task.pngReason] = (context.report.pngReasons[task.pngReason] || 0) + 1;
+            }
             return imageFrame;
         }
         if (task.type === "text") {
@@ -3861,7 +4145,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     }
 
     /**
-     * 画像（配置したファイルの中の画像・画像にしたもの）を配置する。クリッピングマスクがあれば、マスクの形のフレームに入れる
+     * 画像（元の画像ファイル・書き出した PNG）を配置する。クリッピングマスクがあれば、マスクの形のフレームに入れる。
+     * 元の画像ファイルも PNG も、Illustrator での画像の範囲に合わせて大きさを決める
      * @param {Object} task - 画像の作業
      * @param {Object} context - 再構築の文脈
      * @returns {PageItem} フレーム
@@ -4077,6 +4362,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         format.spaceAfter = roundTo(paragraphSpec.spaceAfter * verticalFactor, 3);
         var leading = paragraphSpec.lineLeadings.length > 0 ? paragraphSpec.lineLeadings[0] * mapping.scaleY : (baseRun.leading || baseRun.size * 1.2) * verticalFactor;
         format.leading = roundTo(leading, 2);
+        if (paragraphSpec.reflow) format.singleLineComposer = true;
         return format;
     }
 
@@ -4131,6 +4417,12 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         paragraphStyle.spaceBefore = format.spaceBefore;
         paragraphStyle.spaceAfter = format.spaceAfter;
         paragraphStyle.hyphenation = false;
+        if (format.singleLineComposer) {
+            /* 段落コンポーザーは段落全体で改行の位置を選び直すので、元の改行に近い単数行コンポーザーにする / the single-line composer keeps the original line breaks */
+            try {
+                paragraphStyle.composer = app.translateKeyString("$ID/HL Single J");
+            } catch (composerError) {}
+        }
         /* 行送りをベースラインの間隔にする（和文の段落コンポーザーの既定は仮想ボディの上下で測る）/ measure leading baseline to baseline */
         paragraphStyle.leadingModel = LeadingModel.LEADING_MODEL_ROMAN;
         context.styleCache[styleKey] = paragraphStyle;
@@ -4246,7 +4538,10 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             var height = bounds[2] - bounds[0];
             var widthStep = Math.max(1, width * 0.04);
             var heightStep = Math.max(1, height * 0.08);
-            if (task.vertical) {
+            if (task.reflow && steps < OVERFLOW_MAX_STEPS / 2) {
+                /* 折り返す段落は、幅を変えると改行の位置が変わるので、まず高さだけ広げる / Reflowed text: grow the height first so line breaks stay */
+                frame.geometricBounds = [bounds[0], bounds[1], bounds[2] + heightStep, bounds[3]];
+            } else if (task.vertical) {
                 frame.geometricBounds = [bounds[0], bounds[1] - widthStep, bounds[2] + heightStep, bounds[3]];
             } else if (task.align === "right") {
                 frame.geometricBounds = [bounds[0], bounds[1] - widthStep, bounds[2] + heightStep, bounds[3]];
@@ -4270,7 +4565,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         if (frame.lines.length === 0) return;
         var firstLine = frame.lines[0];
         var firstBaseline = task.lineBaselines ? task.lineBaselines[0] : task.anchor[1];
-        var left = task.x0 !== undefined ? task.x0 : task.bounds[0];
+        var left = task.firstLineX0 !== undefined ? task.firstLineX0 : (task.x0 !== undefined ? task.x0 : task.bounds[0]);
         var right = task.x1 !== undefined ? task.x1 : task.bounds[2];
         var targetLeft = mapPoint(mapping, [left, firstBaseline]);
         var targetRight = mapPoint(mapping, [right, firstBaseline]);
@@ -4573,7 +4868,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             sourceKind: target.sourceKind,
             pageNumber: target.pageNumber,
             counts: {
-                paths: 0, images: 0, texts: 0, rasterized: 0, emptyPaths: 0, fillNoneTexts: 0, hidden: 0,
+                paths: 0, images: 0, texts: 0, rasterized: 0, originalImages: 0, psdImages: 0, pngImages: 0, emptyPaths: 0, fillNoneTexts: 0, blankTexts: 0, hidden: 0,
                 skippedLayers: 0, symbols: 0, appearance: 0,
                 overflow: 0, errors: 0, textSources: 0, textResults: 0,
                 reread: 0, rereadFailed: 0, garbledOnWindows: 0, kangxi: 0
@@ -4582,6 +4877,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             missingFonts: [],
             spotToProcess: [],
             rasterReasons: {},
+            pngReasons: {},
             positionMode: "",
             positionOffset: 0,
             imageFolder: "",
@@ -4603,13 +4899,16 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         lines.push("■ " + getLabel("report.created"));
         lines.push(labelValueText("report.paths", counts.paths));
         lines.push(labelValueText("report.images", counts.images));
-        if (counts.rasterized > 0) lines.push("  " + labelValueText("report.rasterized", counts.rasterized) + composeRasterReasons(report.rasterReasons));
+        if (counts.originalImages > 0) lines.push("  " + labelValueText("report.originalImages", counts.originalImages));
+        if (counts.pngImages > 0) lines.push("  " + labelValueText("report.pngImages", counts.pngImages) + composeReasons(report.pngReasons, "report.pngReasons"));
+        if (counts.rasterized > 0) lines.push("  " + labelValueText("report.rasterized", counts.rasterized) + composeReasons(report.rasterReasons, "report.rasterReasons"));
         lines.push(labelValueText("report.texts", counts.texts));
         if (counts.textSources > 0) lines.push(getLabel("report.merged", { from: counts.textSources, to: counts.textResults }));
 
         var skipped = [];
         if (counts.emptyPaths > 0) skipped.push(labelValueText("report.emptyPaths", counts.emptyPaths));
         if (counts.fillNoneTexts > 0) skipped.push(labelValueText("report.fillNoneTexts", counts.fillNoneTexts));
+        if (counts.blankTexts > 0) skipped.push(labelValueText("report.blankTexts", counts.blankTexts));
         if (counts.hidden > 0) skipped.push(labelValueText("report.hiddenItems", counts.hidden));
         if (counts.skippedLayers > 0) skipped.push(labelValueText("report.skippedLayers", counts.skippedLayers));
         if (counts.overflow > 0) skipped.push(labelValueText("report.overflow", counts.overflow));
@@ -4644,7 +4943,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         if (report.spotToProcess.length > 0) lines.push("- " + getLabel("report.spotToProcess", { names: report.spotToProcess.join(", ") }));
         if (report.originalAction === "hide") lines.push("- " + getLabel("report.originalHidden", { name: ORIGINAL_LAYER_NAME }));
         else if (report.originalAction === "remove") lines.push("- " + getLabel("report.originalRemoved"));
-        if (counts.images > 0) lines.push("- " + getLabel("report.imageFolder", { path: report.imageFolder }));
+        if (counts.images > counts.originalImages) lines.push("- " + getLabel("report.imageFolder", { path: report.imageFolder }));
 
         lines.push("");
         lines.push("■ " + getLabel("report.checklist"));
@@ -4653,21 +4952,23 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         if (counts.rasterized > 0) lines.push("□ " + getLabel("report.checkImages"));
         lines.push("□ " + getLabel("report.checkEffects"));
         if (isAi) lines.push("□ " + getLabel("report.checkAppearance"));
-        lines.push("□ " + getLabel("report.checkColors"));
+        if (counts.psdImages > 0) lines.push("□ " + getLabel("report.checkPsdLayers"));
+        lines.push("□ " + getLabel(counts.images > counts.originalImages ? "report.checkColorsPng" : "report.checkColors"));
         return lines.join("\n");
     }
 
     /**
-     * 画像にした理由の内訳を「（パス上文字 1、シンボル 2）」の形にする
-     * @param {Object} rasterReasons - 理由 → 数
+     * 理由の内訳を「（パス上文字 1、シンボル 2）」の形にする
+     * @param {Object} reasonCounts - 理由 → 数
+     * @param {string} labelGroupPath - 理由の文言の LABELS のパス（"report.rasterReasons" など）
      * @returns {string} 内訳（なければ空文字）
      */
-    function composeRasterReasons(rasterReasons) {
+    function composeReasons(reasonCounts, labelGroupPath) {
         var parts = [];
-        for (var reason in rasterReasons) {
-            if (!rasterReasons.hasOwnProperty(reason)) continue;
-            var reasonLabel = LABELS.report.rasterReasons[reason] ? getLabel("report.rasterReasons." + reason) : reason;
-            parts.push(reasonLabel + " " + rasterReasons[reason]);
+        for (var reason in reasonCounts) {
+            if (!reasonCounts.hasOwnProperty(reason)) continue;
+            var reasonLabel = getLabel(labelGroupPath + "." + reason);
+            parts.push(reasonLabel + " " + reasonCounts[reason]);
         }
         if (parts.length === 0) return "";
         return getCurrentLang() === "ja" ? "（" + parts.join("、") + "）" : " (" + parts.join(", ") + ")";
