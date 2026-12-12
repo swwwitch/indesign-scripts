@@ -8,7 +8,7 @@ Name=配置した PDF・AI ファイルをオブジェクトに変換
 Name[en]=Convert a Placed PDF or AI File to Objects
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.1.1
+Version=1.1.2
 Release-Date=2026-12-12
 Tags=misc,その他
 X-com.swwwitch-Script-Name=IdConvertPlacedPdfToObjects
@@ -79,7 +79,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.1.1",
+    "Version": "1.1.2",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-12-12",
     "Name": "配置した PDF・AI ファイルをオブジェクトに変換",
@@ -125,7 +125,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     /* ダイアログボックスの初期値 / Default options of the dialog box */
     var DEFAULT_OPTIONS = {
         textMerge: "paragraphs",   /* "paragraphs"（段落にまとめる）/ "lines"（行にまとめる）/ "none"（まとめない） */
-        insertSpaces: true,        /* つないだところにスペースを入れる / insert spaces where text is joined */
+        insertSpaces: true,        /* アキをスペースで再現 / keep gaps as spaces */
         rasterizeGradients: false, /* 線形・円形グラデーションも画像にする / also rasterize linear and radial gradients */
         resolution: 300,           /* ppi（RESOLUTION_CHOICES のどれか / one of RESOLUTION_CHOICES） */
         originalFrame: "hide",     /* "hide" / "keep" / "remove" */
@@ -355,7 +355,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             originalPlacement: { ja: "元の配置", en: "Original Placement" }
         },
         checkbox: {
-            insertSpaces: { ja: "つないだところにスペースを入れる", en: "Insert spaces where text is joined" },
+            insertSpaces: { ja: "アキをスペースで再現", en: "Keep gaps as spaces" },
             groupResult: { ja: "変換したものをグループ化", en: "Group the converted objects" }
         },
         radio: {
@@ -375,7 +375,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             },
             mergeLines: { ja: "同じ行で近くにあるテキストを1行につなぎます。縦にはまとめません", en: "Joins nearby text on the same line only" },
             mergeNone: { ja: "配置したファイルの中の分かれ方のまま、テキストフレームにします", en: "Keeps the text split as it is in the placed file" },
-            insertSpaces: { ja: "つないだテキストの間隔の大きさに応じてスペースを入れます。オフなら詰めます", en: "Inserts spaces matching each gap. When off, the text is closed up" },
+            insertSpaces: { ja: "同じ行でつなぐとき、元のアキの大きさに応じて全角・半角スペースを入れます。オフなら詰めます", en: "When joining text on the same line, inserts full-width or regular spaces matching each original gap. When off, the text is closed up" },
             keepGradients: { ja: "線形・円形グラデーションは、グラデーションスウォッチで再現します", en: "Rebuilds linear and radial gradients with gradient swatches" },
             rasterizeGradients: {
                 ja: "線形・円形グラデーションも画像にします。パターンやフリーグラデーションなどは、どちらでも画像にします",
@@ -3015,7 +3015,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     }
 
     /**
-     * 断片を行の末尾につなぐ。「スペースを入れる」なら間隔に応じたスペースを入れる
+     * 断片を行の末尾につなぐ。「アキをスペースで再現」なら間隔に応じたスペースを入れる
      * @param {Object} line - 行
      * @param {Object} fragment - 断片
      * @param {Object} options - オプション
