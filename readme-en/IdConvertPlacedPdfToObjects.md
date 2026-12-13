@@ -15,6 +15,7 @@ Reads one page of a linked PDF, or one artboard of a linked AI (Illustrator) fil
 - **Paths**: fill, stroke, colors (CMYK, RGB, grayscale, spot), compound paths and blending modes
   - Linear and radial gradients are rebuilt as gradient swatches
   - Fills that cannot be rebuilt, such as patterns and freeform gradients, are placed as images
+  - Rounded rectangles (horizontal and vertical sides with circular-arc corners) become InDesign rectangles with rounded corner options. This includes corners with different radii, a mix of rounded and square corners, and clipping mask shapes
 - **Images**: images in the placed file are exported as PNG files and placed as links, with their clipping mask shapes
   - Images linked in an AI file (JPEG, TIFF, PSD, PNG, GIF, BMP and so on) are not exported; the original image files are placed as links, with the same position and size as in Illustrator
   - Embedded images, missing links, rotated, sheared or flipped images, and placed PDF, AI, EPS, SVG and similar files become PNG files. The result shows how many, by reason
@@ -34,6 +35,7 @@ Reads one page of a linked PDF, or one artboard of a linked AI (Illustrator) fil
   - Symbols are broken apart and rebuilt as paths and other objects
   - Drop shadows become InDesign drop shadows (offset, blur, opacity, blending mode and color). A drop shadow on a group is applied to a group in InDesign too
   - Other effects, multiple fills and strokes, and brushes are expanded and rebuilt as paths. Blurred effects become images. When a drop shadow is applied last, the expanded objects get an InDesign drop shadow
+  - The Round Corners effect becomes InDesign corner options (rounded). On paths with curves and on groups, it is expanded and rebuilt as paths
   - Threaded area type is rebuilt as linked text frames
   - Type on a path, graphs, blends, gradient meshes and the like are placed as images
   - Hidden and non-printing layers (including template layers) and hidden objects are not converted. Locked objects are converted
@@ -78,7 +80,7 @@ Reads one page of a linked PDF, or one artboard of a linked AI (Illustrator) fil
 - Illustrator is required. The Illustrator of the same generation as InDesign is used first.
 - PDFs and AI files placed as links are supported. Embedded files and EPS files are not. Password-protected PDFs are not supported either.
 - AI files must be saved with Create PDF Compatible File turned on. For other AI files, the script tells you why and stops.
-- Only effects that extend an object's appearance outward (drop shadows, blurs, glows and the like) are found in AI files. Effects that do not, such as Round Corners, cannot be found and are not reproduced.
+- Effects and multiple fills and strokes in AI files are found by reading the appearance of each object. To read it, a copy of the AI file is saved in the working folder and deleted at the end (the original file is not changed).
 - Text, and groups that contain text, are not expanded so that the text stays editable. Effects other than drop shadows are not reproduced on them, and the result shows how many there are. Objects that cannot be expanded are rebuilt with the basic fill and stroke and counted too.
 - Drop shadows colored by Darkness become InDesign drop shadows only for CMYK and grayscale objects. In RGB documents and on gradient fills the color cannot be matched, so the object is expanded and the shadow becomes an image.
 - The drop shadow blur is reproduced with the InDesign size (twice the blur). The softness is nearly the same but not identical.
@@ -110,13 +112,14 @@ Reads one page of a linked PDF, or one artboard of a linked AI (Illustrator) fil
 | Item | Details |
 | --- | --- |
 | File | `jsx/misc/IdConvertPlacedPdfToObjects.jsx` |
-| Version | v1.4.0 |
+| Version | v1.5.0 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-12 |
 | Last updated | 2026-12-13 |
 
 ### Update History
 
+- v1.5.0 (2026-12-13) Rounded rectangles are rebuilt as InDesign rectangles with corner options. The Round Corners effect becomes corner options. Effects that do not extend the appearance and multiple fills and strokes are found too
 - v1.4.0 (2026-12-13) Drop shadows in AI files become InDesign drop shadows, and other effects and brushes are expanded and rebuilt as paths. Threaded text is rebuilt with its frames linked
 - v1.3.2 (2026-12-13) The YakumonoHankaku and TsumeGumi mojikumi sets are reproduced by creating matching sets in the document
 - v1.3.1 (2026-12-13) Kerning method (Metrics, Optical, Japanese fixed-width or none) and manual kerning values, proportional metrics, tsume, aki before and after characters, and mojikumi sets are carried over from Illustrator

@@ -8,7 +8,7 @@ Name=配置した PDF・AI ファイルをオブジェクトに変換
 Name[en]=Convert a Placed PDF or AI File to Objects
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.4.0
+Version=1.5.0
 Release-Date=2026-12-12
 Tags=misc,その他
 X-com.swwwitch-Script-Name=IdConvertPlacedPdfToObjects
@@ -28,19 +28,21 @@ SCRIPTMETA-END
 /*
 ### 注意 / Notes
 - Illustrator が必要です（InDesign と同じ世代を優先して使います）。文字化けの読み直しと、アウトラインになった文字をテキストに戻す処理は macOS だけです
-- AI ファイルは［PDF 互換ファイルを作成］をオンにして保存したものだけが対象です。Illustrator のドキュメントとして開き、保存せずに閉じます
+- AI ファイルは［PDF 互換ファイルを作成］をオンにして保存したものだけが対象です。Illustrator のドキュメントとして開き、効果を読むための写しを作業用のフォルダーに保存して、閉じたあと削除します（元のファイルは変更しません）
 - AI ファイルにリンク配置された画像は、元のファイルがあり回転・シアー・反転がなければ、PNG にせず元の画像ファイルで配置します
 - 左揃えの本文は1行目の字下げで段落を分け、右端まで届いた行は改行せずにつないで InDesign で折り返します。空白だけのテキストは作りません
 - カーニング（方式と手動の値）・プロポーショナルメトリクス・文字ツメ・文字前後のアキ・文字組みアキ量設定は再現します。約物半角・ツメ組みは同じ組み方の設定をドキュメントに作り、InDesign のドキュメントにないカスタムの設定は「行末約物半角」にします
 - AI ファイルのドロップシャドウは InDesign のドロップシャドウにし、ほかの効果・複数の塗り・線・ブラシはアピアランスを分割してパスで作ります（ぼけた効果は画像）。テキストは分割しません。スレッドテキストはフレームをつないで作ります
-- 不透明度・不透明マスク、見た目が外側に広がらない効果（「角を丸くする」など）、配置フレームの回転・シアーは再現しません
+- 角丸長方形は長方形にして角オプションで丸め、「角を丸くする」効果は角オプションにします（曲線を含むパスとグループは分割）
+- 不透明度・不透明マスク、配置フレームの回転・シアーは再現しません
 - Illustrator is required. Re-reading garbled text and turning outlined characters back into text work on macOS only
-- AI files must be saved with Create PDF Compatible File on. They are opened as Illustrator documents and closed without saving
+- AI files must be saved with Create PDF Compatible File on. They are opened as Illustrator documents; a copy for reading effects is saved in the working folder and deleted after closing (the original file is not changed)
 - Images linked in an AI file are placed from the original image files when the file is found and the image is not rotated, sheared or flipped
 - Left-aligned body text is split into paragraphs at first-line indents, and lines that reach the right edge run on so InDesign rewraps them. Text made only of spaces is not created
 - Kerning (method and manual values), proportional metrics, tsume, aki before and after characters and mojikumi sets are reproduced. For YakumonoHankaku and TsumeGumi, matching sets are created in the document; custom sets not in the InDesign document become the line-end half-width set
 - Drop shadows in AI files become InDesign drop shadows; other effects, multiple fills and strokes and brushes are expanded and rebuilt as paths (blurred effects become images). Text is not expanded. Threaded text is rebuilt with linked frames
-- Opacity, opacity masks, effects that do not extend the appearance (such as Round Corners) and the rotation or shear of the placed frame are not reproduced
+- Rounded rectangles become rectangles with corner options, and the Round Corners effect becomes corner options (paths with curves and groups are expanded)
+- Opacity, opacity masks and the rotation or shear of the placed frame are not reproduced
 */
 
 // =========================================
@@ -87,7 +89,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.4.0",
+    "Version": "1.5.0",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-12-12",
     "Name": "配置した PDF・AI ファイルをオブジェクトに変換",
@@ -179,6 +181,15 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     /* InDesign のドロップシャドウの「サイズ」は、Illustrator の「ぼかし」の2倍で同じぼけ方になる（2026-12-13 実測）
        InDesign drop shadow size is twice the Illustrator blur for the same softness */
     var SHADOW_SIZE_PER_BLUR = 2;
+
+    /* 角オプションを当てる角（InDesign の長方形の左上から時計回り）/ Corners for corner options, clockwise from the top left */
+    var CORNER_NAMES = ["topLeft", "topRight", "bottomRight", "bottomLeft"];
+
+    /* 角丸長方形と見なす誤差（pt）と、円弧の方向線の長さ（半径に対する比。円は約 0.552）
+       Tolerance for rounded rectangles (pt) and the handle length of a circular arc as a ratio of the radius (about 0.552) */
+    var ROUND_RECT_TOLERANCE = 0.05;
+    var ARC_HANDLE_RATIO_MIN = 0.5;
+    var ARC_HANDLE_RATIO_MAX = 0.6;
 
     /* Illustrator のカーニングの方式 → InDesign（AUTO は「メトリクス」、METRICSROMANONLY は「和文等幅」）/ Kerning methods from Illustrator to InDesign */
     var KERNING_METHOD_NAMES = {
@@ -522,6 +533,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             positionNone: { ja: "位置 : 配置ボックスとトリミング（AI ファイルはアートボード）の差が大きい（{size} pt）ので、補正していません。位置を確かめてください。", en: "Position: the placed box differs from the crop box (the artboard for an AI file) by {size} pt, so no correction was made. Check the position." },
             symbols: { ja: "シンボルを分解して作りました : {count} 個", en: "Symbols broken apart and rebuilt: {count}" },
             shadows: { ja: "ドロップシャドウを InDesign のドロップシャドウにしました : {count} 個", en: "Drop shadows turned into InDesign drop shadows: {count}" },
+            cornerOptions: { ja: "角丸長方形と「角を丸くする」効果を、InDesign の角オプションにしました : {count} 個", en: "Rounded rectangles and Round Corners effects turned into InDesign corner options: {count}" },
             splitAppearance: { ja: "効果・ブラシなどのアピアランスを分割して作りました : {count} 個（ドロップシャドウ以外のぼけた効果は画像になります）", en: "Objects rebuilt by expanding effects, brushes and other appearance: {count} (blurred effects other than drop shadows become images)" },
             appearance: { ja: "効果・ブラシなどのアピアランスを再現できなかったオブジェクト : {count} 個（基本の塗りと線だけで作りました）", en: "Objects whose effects, brushes or other appearance could not be reproduced: {count} (rebuilt with the basic fill and stroke only)" },
             reread: { ja: "文字化けしたテキストを PDFKit で読み直しました : {count} 個", en: "Garbled text re-read with PDFKit: {count}" },
@@ -1921,6 +1933,12 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         var splitDepth = 0;
         var effectGroups = [];
         var shadowGroupCount = 0;
+        var scanStyles = null;
+        var scanText = "";
+        var scanPath = "";
+        var styleAnalyses = {};
+        var SCAN_PREFIX = "IdConvertScan";
+        var SCAN_SIZE_LIMIT = 50000000;
         var CR = String.fromCharCode(13);
         var LF = String.fromCharCode(10);
         var SHADOW_BLENDS = ["NORMAL", "MULTIPLY", "SCREEN", "OVERLAY", "SOFTLIGHT", "HARDLIGHT", "COLORDODGE", "COLORBURN", "DARKEN", "LIGHTEN", "DIFFERENCE", "EXCLUSION", "HUE", "SATURATIONBLEND", "COLORBLEND", "LUMINOSITY"];
@@ -2004,29 +2022,108 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             }
             return appearanceDoc;
         }
+        function createProbeSaveOptions() {
+            var saveOptions = new IllustratorSaveOptions();
+            saveOptions.compressed = false;
+            saveOptions.pdfCompatible = false;
+            saveOptions.embedICCProfile = false;
+            saveOptions.embedLinkedFiles = false;
+            return saveOptions;
+        }
+        function readBinaryText(file) {
+            file.encoding = "BINARY";
+            file.open("r");
+            var text = file.read();
+            file.close();
+            return text;
+        }
+        function splitLines(text) {
+            return text.split(CR + LF).join(CR).split(LF).join(CR).split(CR);
+        }
         function readAppearanceText(item) {
             var probeDoc = getAppearanceDoc();
             var copy = item.duplicate(probeDoc.layers[0], ElementPlacement.PLACEATEND);
             var text = "";
             try {
                 if (copy.hidden) copy.hidden = false;
-                var saveOptions = new IllustratorSaveOptions();
-                saveOptions.compressed = false;
-                saveOptions.pdfCompatible = false;
-                saveOptions.embedICCProfile = false;
-                saveOptions.embedLinkedFiles = false;
                 var probeFile = new File(job.outputFolder + "/appearance-probe.ai");
-                probeDoc.saveAs(probeFile, saveOptions);
+                probeDoc.saveAs(probeFile, createProbeSaveOptions());
                 appearanceDocPath = probeFile.fsName;
-                probeFile.encoding = "BINARY";
-                probeFile.open("r");
-                text = probeFile.read();
-                probeFile.close();
+                text = readBinaryText(probeFile);
             } finally {
                 copy.remove();
                 app.activeDocument = sourceDoc;
             }
             return text;
+        }
+        function nameScanItems(container, state) {
+            var items = container.pageItems;
+            for (var i = 0; i < items.length; i++) {
+                var item = items[i];
+                state.count++;
+                try {
+                    item.name = SCAN_PREFIX + state.count;
+                } catch (nameError) {}
+                if (item.typename === "GroupItem") nameScanItems(item, state);
+            }
+        }
+        function nameScanLayer(layer, state) {
+            nameScanItems(layer, state);
+            for (var i = 0; i < layer.layers.length; i++) nameScanLayer(layer.layers[i], state);
+        }
+        function readScanStyle(text, position) {
+            var lines = splitLines(text.substring(position, position + 4000));
+            for (var i = 1; i < lines.length - 2; i++) {
+                if (lines[i] !== "%_;") continue;
+                if (lines[i + 1] !== "%_") return "";
+                var line = lines[i + 2];
+                if (line.indexOf("%_") === 0) line = line.substring(2);
+                return (line.indexOf("1 (") === 0 && endsWith(line, ") XW")) ? line.substring(3, line.length - 4) : "";
+            }
+            return null;
+        }
+        function scanAppearances() {
+            var state = { count: 0 };
+            for (var i = 0; i < sourceDoc.layers.length; i++) nameScanLayer(sourceDoc.layers[i], state);
+            if (state.count === 0) return;
+            var scanFile = new File(job.outputFolder + "/appearance-scan.ai");
+            sourceDoc.saveAs(scanFile, createProbeSaveOptions());
+            scanPath = scanFile.fsName;
+            sourcePath = sourceDoc.fullName.fsName;
+            if (scanFile.length > SCAN_SIZE_LIMIT) return;
+            var text = readBinaryText(scanFile);
+            var styles = {};
+            var marker = "%_/XMLUID : (" + SCAN_PREFIX;
+            var position = text.indexOf(marker);
+            while (position >= 0) {
+                var nameStart = position + 13;
+                var nameEnd = text.indexOf(")", nameStart);
+                if (nameEnd < 0) break;
+                var styleName = readScanStyle(text, nameEnd);
+                if (styleName !== null) styles[text.substring(nameStart, nameEnd)] = styleName;
+                position = text.indexOf(marker, nameEnd);
+            }
+            scanText = text;
+            scanStyles = styles;
+        }
+        function findScanStyle(item) {
+            if (!scanStyles) return null;
+            var name = "";
+            try {
+                name = item.name;
+            } catch (nameError) {
+                return null;
+            }
+            return scanStyles.hasOwnProperty(name) ? scanStyles[name] : null;
+        }
+        function needsAppearanceCheck(item, boundsCheck) {
+            var styleName = findScanStyle(item);
+            if (styleName !== null) return styleName !== "";
+            try {
+                return boundsCheck();
+            } catch (boundsError) {
+                return false;
+            }
         }
         function findStyleName(text) {
             var layerStart = text.indexOf("%AI5_BeginLayer");
@@ -2052,7 +2149,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             var stylesEnd = text.indexOf("%AI9_EndArtStyles", start);
             if (end < 0 || (stylesEnd >= 0 && stylesEnd < end)) end = stylesEnd;
             if (end < 0) return null;
-            return text.substring(start, end).split(LF).join(CR).split(CR);
+            return splitLines(text.substring(start, end));
         }
         function isStyleColorLine(line) {
             return endsWith(line, " k") || endsWith(line, " g") || endsWith(line, " Xa");
@@ -2108,8 +2205,16 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             return fills <= 1 && strokes <= 1;
         }
         function analyzeAppearance(item) {
+            var styleName = findScanStyle(item);
+            if (styleName === "") return { kind: "none" };
+            if (styleName !== null) {
+                if (!styleAnalyses.hasOwnProperty(styleName)) styleAnalyses[styleName] = analyzeStyle(scanText, styleName);
+                return styleAnalyses[styleName];
+            }
             var text = readAppearanceText(item);
-            var styleName = findStyleName(text);
+            return analyzeStyle(text, findStyleName(text));
+        }
+        function analyzeStyle(text, styleName) {
             if (!styleName) return { kind: "unknown" };
             var lines = readStyleLines(text, styleName);
             if (!lines) return { kind: "unknown" };
@@ -2117,6 +2222,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             var chain = root.children.length === 1 ? root.children[0] : null;
             if (!chain || chain.name !== "Chain Style Filter") return { kind: "other" };
             var shadowNode = null;
+            var cornerRadius = 0;
             var hasOther = false;
             var lastEffect = null;
             for (var i = 0; i < chain.children.length; i++) {
@@ -2125,10 +2231,11 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 if (node.name === "Stack Style Filter" && isBasicStack(node)) continue;
                 lastEffect = node;
                 if (node.name === "Adobe Drop Shadow" && !node.compound && !shadowNode) shadowNode = node;
+                else if (node.name === "Adobe Round Corners" && !node.compound && cornerRadius === 0 && readNumber(node.values, "radius", 0) > 0) cornerRadius = readNumber(node.values, "radius", 0);
                 else hasOther = true;
             }
-            if (!hasOther) return shadowNode ? { kind: "shadow", node: shadowNode } : { kind: "none" };
-            return { kind: "other", node: (shadowNode && shadowNode === lastEffect) ? shadowNode : null };
+            if (!hasOther) return { kind: (shadowNode || cornerRadius > 0) ? "simple" : "none", node: shadowNode, corners: cornerRadius };
+            return { kind: "other", node: (shadowNode && shadowNode === lastEffect) ? shadowNode : null, corners: 0 };
         }
         function parseStyleColor(line) {
             var parts = line.split(" ");
@@ -2170,10 +2277,10 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             } catch (analysisError) {
                 analysis = { kind: "unknown" };
             }
-            if (analysis.kind === "none") return { shadow: null, needsSplit: false, splitShadow: null };
+            if (analysis.kind === "none") return { shadow: null, needsSplit: false, splitShadow: null, corners: 0 };
             var shadow = analysis.node ? describeShadow(analysis.node, baseColor) : null;
-            if (analysis.kind === "shadow" && shadow) return { shadow: shadow, needsSplit: false, splitShadow: null };
-            return { shadow: null, needsSplit: true, splitShadow: analysis.kind === "other" ? shadow : null };
+            if (analysis.kind === "simple" && (shadow || !analysis.node)) return { shadow: shadow, needsSplit: false, splitShadow: null, corners: analysis.corners };
+            return { shadow: null, needsSplit: true, splitShadow: analysis.kind === "other" ? shadow : null, corners: 0 };
         }
         function collectLeafKinds(item, kinds) {
             if (item.typename === "GroupItem") {
@@ -2506,6 +2613,18 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 bounds: toLocalBounds(item.geometricBounds), clip: clipMask, reason: "", pngReason: "", blend: readBlend(item, inheritedBlend)
             });
         }
+        function hasCurve(subpaths) {
+            for (var s = 0; s < subpaths.length; s++) {
+                var points = subpaths[s].points;
+                for (var i = 0; i < points.length; i++) {
+                    var anchor = points[i][1];
+                    for (var h = 0; h < 3; h += 2) {
+                        if (Math.abs(points[i][h][0] - anchor[0]) > 0.001 || Math.abs(points[i][h][1] - anchor[1]) > 0.001) return true;
+                    }
+                }
+            }
+            return false;
+        }
         function addPath(item, subpaths, paintSource, clipMask, inheritedBlend) {
             var paint = readPaint(paintSource, inheritedBlend);
             if (!paint.fill && !paint.stroke) {
@@ -2520,29 +2639,27 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             var evenOdd = false;
             try { evenOdd = subpaths.length > 1 && paintSource.evenodd === true; } catch (evenOddError) { evenOdd = false; }
             var shadow = null;
-            var hasExtra = false;
-            if (isAi && splitDepth === 0) {
-                try {
-                    hasExtra = hasExtraAppearance(item, paint);
-                } catch (appearanceError) {
-                    hasExtra = false;
-                }
-            }
+            var corners = 0;
+            var hasExtra = isAi && splitDepth === 0 && needsAppearanceCheck(item, function () {
+                return hasExtraAppearance(item, paint);
+            });
             if (hasExtra) {
                 var appearance = checkAppearance(item, paint.fill || paint.stroke);
-                if (appearance.shadow) {
-                    shadow = appearance.shadow;
-                    result.counts.shadows++;
-                } else if (appearance.needsSplit) {
-                    if (splitAppearance(item, clipMask, inheritedBlend, appearance.splitShadow)) {
+                if (appearance.needsSplit || (appearance.corners > 0 && hasCurve(subpaths))) {
+                    if (splitAppearance(item, clipMask, inheritedBlend, appearance.splitShadow || appearance.shadow)) {
                         result.counts.splitAppearance++;
                         return;
                     }
                     result.counts.appearance++;
+                } else {
+                    shadow = appearance.shadow;
+                    corners = appearance.corners;
+                    if (shadow) result.counts.shadows++;
                 }
             }
             var record = { type: "path", order: nextOrder(), subpaths: subpaths, evenOdd: evenOdd, paint: paint, clip: clipMask };
             if (shadow) record.shadow = shadow;
+            if (corners > 0) record.corners = corners;
             pushItem(record);
         }
         function readOptionalAttribute(attributes, propertyName) {
@@ -2701,7 +2818,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 });
             }
             if (record.runs.length === 0) return;
-            if (isAi && splitDepth === 0 && hasTextEffect(frame)) {
+            if (isAi && splitDepth === 0 && needsAppearanceCheck(frame, function () { return hasTextEffect(frame); })) {
                 var firstFill = null;
                 for (var f = 0; f < record.runs.length && !firstFill; f++) firstFill = record.runs[f].fill;
                 var appearance = checkAppearance(frame, firstFill);
@@ -2710,7 +2827,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                     record.shadow = textShadow;
                     result.counts.shadows++;
                 }
-                if (appearance.needsSplit) result.counts.appearance++;
+                if (appearance.needsSplit || appearance.corners > 0) result.counts.appearance++;
             }
             pushItem(record);
         }
@@ -2741,24 +2858,19 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             var kind = item.typename;
             if (kind === "GroupItem") {
                 var groupShadow = null;
-                var hasEffect = false;
-                if (isAi && splitDepth === 0) {
-                    try {
-                        hasEffect = hasGroupEffect(item);
-                    } catch (groupEffectError) {
-                        hasEffect = false;
-                    }
-                }
+                var hasEffect = isAi && splitDepth === 0 && needsAppearanceCheck(item, function () {
+                    return hasGroupEffect(item);
+                });
                 if (hasEffect) {
                     var appearance = checkAppearance(item, null);
-                    if (appearance.shadow) {
-                        groupShadow = appearance.shadow;
-                    } else if (appearance.needsSplit) {
-                        if (splitAppearance(item, clipMask, inheritedBlend, appearance.splitShadow)) {
+                    if (appearance.needsSplit || appearance.corners > 0) {
+                        if (splitAppearance(item, clipMask, inheritedBlend, appearance.splitShadow || appearance.shadow)) {
                             result.counts.splitAppearance++;
                             return;
                         }
                         result.counts.appearance++;
+                    } else {
+                        groupShadow = appearance.shadow;
                     }
                 }
                 if (!groupShadow) {
@@ -2860,6 +2972,12 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                     workLayer = sourceDoc.layers.add();
                     workLayer.name = workLayerName;
                     workLayer.zOrder(ZOrderMethod.SENDTOBACK);
+                    try {
+                        scanAppearances();
+                    } catch (scanError) {
+                        scanStyles = null;
+                        scanText = "";
+                    }
                 }
                 for (var layerIndex = sourceDoc.layers.length - 1; layerIndex >= 0; layerIndex--) processLayer(sourceDoc.layers[layerIndex]);
                 result.contentBounds = contentBounds;
@@ -2909,6 +3027,11 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                     break;
                 }
             }
+        }
+        if (scanPath) {
+            try {
+                new File(scanPath).remove();
+            } catch (removeScanError) {}
         }
         pdfOptions.pageToOpen = savedPageToOpen;
         pdfOptions.pDFCropToBox = savedCropBox;
@@ -4774,10 +4897,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      * @returns {Polygon} フレーム
      */
     function createMaskFrame(mask, context) {
-        var maskFrame = context.spread.polygons.add(context.layer);
-        resetItemStyle(maskFrame, context);
-        setPolygonPaths(maskFrame, mask.subpaths, context.mapping);
-        return maskFrame;
+        return createShape(null, mask.subpaths, context, false, 0);
     }
 
     /**
@@ -4788,12 +4908,186 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      */
     function buildPath(task, context) {
         var maskFrame = task.clip ? createMaskFrame(task.clip, context) : null;
-        var polygon = maskFrame ? maskFrame.polygons.add() : context.spread.polygons.add(context.layer);
-        resetItemStyle(polygon, context);
-        setPolygonPaths(polygon, task.subpaths, context.mapping, task.evenOdd);
-        applyPaint(polygon, task.paint, context);
-        if (task.shadow) applyDropShadow(polygon, task.shadow, context);
-        return maskFrame || polygon;
+        var shape = createShape(maskFrame, task.subpaths, context, task.evenOdd, task.corners || 0);
+        applyPaint(shape, task.paint, context);
+        if (task.shadow) applyDropShadow(shape, task.shadow, context);
+        return maskFrame || shape;
+    }
+
+    /**
+     * 輪郭の形のオブジェクトを作る。角丸長方形は長方形にして角オプションで角を丸め、
+     * Illustrator の「角を丸くする」効果は角オプションにする
+     * @param {PageItem|null} container - 入れるフレーム（なければスプレッド）
+     * @param {Array} subpaths - 輪郭
+     * @param {Object} context - 再構築の文脈
+     * @param {boolean} evenOdd - 偶奇規則の塗りか
+     * @param {number} effectRadius - 「角を丸くする」効果の半径（Illustrator の pt、なければ 0）
+     * @returns {PageItem} 長方形またはポリゴン
+     */
+    function createShape(container, subpaths, context, evenOdd, effectRadius) {
+        var mapping = context.mapping;
+        var effectSize = effectRadius * (mapping.scaleX + mapping.scaleY) / 2;
+        var roundRect = findRoundedRectangle(subpaths, mapping);
+        var shape;
+        if (roundRect) {
+            shape = container ? container.rectangles.add() : context.spread.rectangles.add(context.layer);
+            resetItemStyle(shape, context);
+            shape.geometricBounds = roundRect.bounds;
+            var radii = [];
+            for (var i = 0; i < roundRect.radii.length; i++) radii.push(roundRect.radii[i] > 0 ? roundRect.radii[i] : effectSize);
+            setCornerOptions(shape, radii);
+        } else {
+            shape = container ? container.polygons.add() : context.spread.polygons.add(context.layer);
+            resetItemStyle(shape, context);
+            setPolygonPaths(shape, subpaths, mapping, evenOdd);
+            if (effectSize > 0) setCornerOptions(shape, [effectSize, effectSize, effectSize, effectSize]);
+        }
+        if (roundRect || effectSize > 0) context.report.counts.cornerOptions++;
+        return shape;
+    }
+
+    /**
+     * 角オプションを当てる（半径が 0 の角は角なし）
+     * @param {PageItem} pageItem - 長方形・ポリゴン
+     * @param {Array} radii - 左上・右上・右下・左下の半径（pt）
+     * @returns {void}
+     */
+    function setCornerOptions(pageItem, radii) {
+        for (var i = 0; i < CORNER_NAMES.length; i++) {
+            if (radii[i] > 0) {
+                pageItem[CORNER_NAMES[i] + "CornerOption"] = CornerOptions.ROUNDED_CORNER;
+                pageItem[CORNER_NAMES[i] + "CornerRadius"] = radii[i];
+            } else {
+                pageItem[CORNER_NAMES[i] + "CornerOption"] = CornerOptions.NONE;
+            }
+        }
+    }
+
+    /**
+     * 輪郭が、辺が水平・垂直で角が円弧の角丸長方形（丸くない角があってもよい）かを調べる
+     * @param {Array} subpaths - 輪郭
+     * @param {Object} mapping - 座標の換算
+     * @returns {Object|null} { bounds: [上, 左, 下, 右], radii: [左上, 右上, 右下, 左下] }。丸い角がなければ null
+     */
+    function findRoundedRectangle(subpaths, mapping) {
+        if (subpaths.length !== 1 || !subpaths[0].closed) return null;
+        var source = subpaths[0].points;
+        if (source.length < 5 || source.length > 8) return null;
+        var points = [];
+        for (var p = 0; p < source.length; p++) points.push([mapPoint(mapping, source[p][0]), mapPoint(mapping, source[p][1]), mapPoint(mapping, source[p][2])]);
+        var count = points.length;
+        var corners = [];
+        var isStraight = [];
+        for (var i = 0; i < count; i++) {
+            var start = points[i];
+            var end = points[(i + 1) % count];
+            if (isSamePoint(start[2], start[1]) && isSamePoint(end[0], end[1])) {
+                if (!isAxisSegment(start[1], end[1])) return null;
+                isStraight.push(true);
+            } else {
+                var arcCorner = findArcCorner(start, end);
+                if (!arcCorner) return null;
+                corners.push(arcCorner);
+                isStraight.push(false);
+            }
+        }
+        for (var j = 0; j < count; j++) {
+            var previous = (j + count - 1) % count;
+            if (!isStraight[j] || !isStraight[previous]) continue;
+            var before = points[previous][1];
+            var at = points[j][1];
+            var wasVertical = Math.abs(at[0] - before[0]) <= ROUND_RECT_TOLERANCE;
+            var goesVertical = Math.abs(points[(j + 1) % count][1][0] - at[0]) <= ROUND_RECT_TOLERANCE;
+            if (wasVertical === goesVertical) return null;
+            corners.push({ x: at[0], y: at[1], radius: 0 });
+        }
+        if (corners.length !== 4) return null;
+        return placeRoundedCorners(corners);
+    }
+
+    /**
+     * 角の位置から、長方形の範囲と、左上から時計回りの半径を決める
+     * @param {Array} corners - [{ x, y, radius }, …]（4つ）
+     * @returns {Object|null} { bounds, radii }。角が長方形の4隅にそろわないか、丸い角がなければ null
+     */
+    function placeRoundedCorners(corners) {
+        var left = corners[0].x;
+        var right = corners[0].x;
+        var top = corners[0].y;
+        var bottom = corners[0].y;
+        for (var i = 1; i < corners.length; i++) {
+            left = Math.min(left, corners[i].x);
+            right = Math.max(right, corners[i].x);
+            top = Math.min(top, corners[i].y);
+            bottom = Math.max(bottom, corners[i].y);
+        }
+        var radii = [null, null, null, null];
+        var hasRound = false;
+        for (var c = 0; c < corners.length; c++) {
+            var corner = corners[c];
+            var isLeft = Math.abs(corner.x - left) <= ROUND_RECT_TOLERANCE;
+            var isRight = Math.abs(corner.x - right) <= ROUND_RECT_TOLERANCE;
+            var isTop = Math.abs(corner.y - top) <= ROUND_RECT_TOLERANCE;
+            var isBottom = Math.abs(corner.y - bottom) <= ROUND_RECT_TOLERANCE;
+            if (isLeft === isRight || isTop === isBottom) return null;
+            var slot = isTop ? (isLeft ? 0 : 1) : (isLeft ? 3 : 2);
+            if (radii[slot] !== null) return null;
+            radii[slot] = corner.radius;
+            if (corner.radius > 0) hasRound = true;
+        }
+        return hasRound ? { bounds: [top, left, bottom, right], radii: radii } : null;
+    }
+
+    /**
+     * 2つの点のあいだの曲線が、水平と垂直の辺をつなぐ 1/4 の円弧なら、その角（接線の交点）と半径を返す
+     * @param {Array} start - 始点 [左方向点, アンカー, 右方向点]
+     * @param {Array} end - 終点 [左方向点, アンカー, 右方向点]
+     * @returns {Object|null} { x, y, radius }
+     */
+    function findArcCorner(start, end) {
+        var from = start[1];
+        var to = end[1];
+        var outHandle = [start[2][0] - from[0], start[2][1] - from[1]];
+        var inHandle = [end[0][0] - to[0], end[0][1] - to[1]];
+        var width = Math.abs(to[0] - from[0]);
+        var height = Math.abs(to[1] - from[1]);
+        var radius = (width + height) / 2;
+        if (radius <= ROUND_RECT_TOLERANCE || Math.abs(width - height) > Math.max(ROUND_RECT_TOLERANCE, radius * 0.01)) return null;
+        var corner;
+        if (Math.abs(outHandle[1]) <= ROUND_RECT_TOLERANCE && Math.abs(inHandle[0]) <= ROUND_RECT_TOLERANCE) corner = [to[0], from[1]];
+        else if (Math.abs(outHandle[0]) <= ROUND_RECT_TOLERANCE && Math.abs(inHandle[1]) <= ROUND_RECT_TOLERANCE) corner = [from[0], to[1]];
+        else return null;
+        var handles = [[outHandle, from], [inHandle, to]];
+        for (var i = 0; i < handles.length; i++) {
+            var handle = handles[i][0];
+            var anchor = handles[i][1];
+            var ratio = (Math.abs(handle[0]) + Math.abs(handle[1])) / radius;
+            if (ratio < ARC_HANDLE_RATIO_MIN || ratio > ARC_HANDLE_RATIO_MAX) return null;
+            if (handle[0] * (corner[0] - anchor[0]) + handle[1] * (corner[1] - anchor[1]) <= 0) return null;
+        }
+        return { x: corner[0], y: corner[1], radius: radius };
+    }
+
+    /**
+     * 2つの点が同じ位置か
+     * @param {Array} first - [x, y]
+     * @param {Array} second - [x, y]
+     * @returns {boolean} 同じなら true
+     */
+    function isSamePoint(first, second) {
+        return Math.abs(first[0] - second[0]) <= ROUND_RECT_TOLERANCE && Math.abs(first[1] - second[1]) <= ROUND_RECT_TOLERANCE;
+    }
+
+    /**
+     * 線分が水平か垂直で、長さがあるか
+     * @param {Array} from - [x, y]
+     * @param {Array} to - [x, y]
+     * @returns {boolean} 水平・垂直なら true
+     */
+    function isAxisSegment(from, to) {
+        var width = Math.abs(to[0] - from[0]);
+        var height = Math.abs(to[1] - from[1]);
+        return (width <= ROUND_RECT_TOLERANCE && height > ROUND_RECT_TOLERANCE) || (height <= ROUND_RECT_TOLERANCE && width > ROUND_RECT_TOLERANCE);
     }
 
     /**
@@ -5989,7 +6283,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             pageNumber: target.pageNumber,
             counts: {
                 paths: 0, images: 0, texts: 0, rasterized: 0, originalImages: 0, psdImages: 0, pngImages: 0, emptyPaths: 0, fillNoneTexts: 0, blankTexts: 0, hidden: 0,
-                skippedLayers: 0, symbols: 0, appearance: 0, shadows: 0, splitAppearance: 0,
+                skippedLayers: 0, symbols: 0, appearance: 0, shadows: 0, splitAppearance: 0, cornerOptions: 0,
                 overflow: 0, errors: 0, textSources: 0, textResults: 0,
                 reread: 0, rereadFailed: 0, garbledOnWindows: 0, kangxi: 0, restoredGlyphs: 0, glyphPaths: 0
             },
@@ -6058,6 +6352,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         else lines.push("- " + getLabel(isAi ? "report.positionExactAi" : "report.positionExact"));
         if (counts.symbols > 0) lines.push("- " + getLabel("report.symbols", { count: counts.symbols }));
         if (counts.shadows > 0) lines.push("- " + getLabel("report.shadows", { count: counts.shadows }));
+        if (counts.cornerOptions > 0) lines.push("- " + getLabel("report.cornerOptions", { count: counts.cornerOptions }));
         if (counts.splitAppearance > 0) lines.push("- " + getLabel("report.splitAppearance", { count: counts.splitAppearance }));
         if (counts.appearance > 0) lines.push("- " + getLabel("report.appearance", { count: counts.appearance }));
         if (counts.reread > 0) lines.push("- " + getLabel("report.reread", { count: counts.reread }));
