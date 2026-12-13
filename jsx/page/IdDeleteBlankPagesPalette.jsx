@@ -9,7 +9,7 @@ Name=白ページを削除
 Name[en]=Delete blank pages
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.2.0
+Version=1.2.1
 Release-Date=2026-12-13
 Tags=page,ページ
 X-com.swwwitch-Script-Name=IdDeleteBlankPages
@@ -33,7 +33,7 @@ SCRIPTMETA-END
 - ペーストボードにオブジェクトがある見開きは、すべてのページが対象でも一覧に入れません
 - すべてのページが対象のときは、先頭のページを一覧に入れません
 - 削除する直前に、そのページがまだ削除できるかを確かめます
-- ［空のスレッドテキストを対象にする］では、文字が入っていない、塗りと線のない、ほかのフレームとつながったテキストフレームを数えません（つながっていない空のフレームは数えます）
+- ［空のスレッドテキストを対象にする］では、文字が入っていない（改行だけのものも）、塗りと線のない、ほかのフレームとつながったテキストフレームを数えません（つながっていない空のフレームは数えます）。改行はページと一緒には消えず、前後のフレームへ送られます
 
 ### Notes
 - Parent page items are ignored, including overridden ones
@@ -41,7 +41,7 @@ SCRIPTMETA-END
 - A spread with objects on its pasteboard is not listed even when all of its pages qualify
 - When every page qualifies, the first page is not listed
 - Right before deleting, the script checks again that the page can still be deleted
-- With "Include empty threaded text frames", threaded text frames with no text, no fill and no stroke are ignored (unthreaded empty frames still count)
+- With "Include empty threaded text frames", threaded text frames with no text (or only line breaks), no fill and no stroke are ignored (unthreaded empty frames still count). The line breaks are not deleted with the page; they flow into the other frames
 */
 
 // =========================================
@@ -88,7 +88,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.2.0",
+    "Version": "1.2.1",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-12-13",
     "Name": "白ページを削除",
@@ -142,6 +142,10 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
        / Initial value of "Include empty threaded text frames" (the last choice is kept in $.global until InDesign quits) */
     var DEFAULT_INCLUDE_EMPTY_THREADS = true;
     var INCLUDE_EMPTY_THREADS_GLOBAL_KEY = "__IdDeleteBlankPagesIncludeEmptyThreads";
+
+    /* 空のスレッドテキストとみなすフレームの中身（何もないか、段落の改行・強制改行だけ）
+       / Frame text treated as empty: nothing, or only paragraph returns and forced line breaks */
+    var EMPTY_FRAME_TEXT_PATTERN = /^[\r\n]*$/;
 
     /* ランチャーの $.evalFile から呼ばれると #targetengine が効かず、呼び出し元のエンジンが終わるとパレットが消える。
        このファイルを doScript で自分のエンジンに開き直す
@@ -1158,7 +1162,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         },
         tooltip: {
             list:       { ja: "選ぶとそのページに移動します", en: "Select a page to go to it" },
-            includeEmptyThreads: { ja: "文字が入っていない、ほかのフレームとつながったテキストフレーム（塗り・線なし）だけのページも対象にします", en: "Also lists pages whose only objects are threaded text frames with no text, fill or stroke" },
+            includeEmptyThreads: { ja: "文字が入っていない（改行だけを含む）、ほかのフレームとつながったテキストフレーム（塗り・線なし）だけのページも対象にします", en: "Also lists pages whose only objects are threaded text frames with no text (or only line breaks), fill or stroke" },
             refresh:    { ja: "アクティブなドキュメントのページを読み直します", en: "Reloads the pages of the active document" },
             deleteAll:  { ja: "一覧のページをすべて削除します", en: "Deletes every page in the list" },
             deletePage: { ja: "選んでいるページに移動してから削除し、次のページに移動します", en: "Goes to the selected page, deletes it, and goes to the next page" }
@@ -1205,7 +1209,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     }
 
     /**
-     * 空のスレッドテキストか（文字が入っていない、ほかのフレームとつながったテキストフレームで、塗りも線もない）
+     * 空のスレッドテキストか（文字が入っていない（改行だけを含む）、ほかのフレームとつながったテキストフレームで、塗りも線もない）
      * @param {PageItem} pageItem - 対象のオブジェクト
      * @returns {boolean} 空のスレッドテキストなら true
      */
@@ -1213,7 +1217,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         if (pageItem.constructor.name !== "TextFrame") return false;
         try {
             if (pageItem.previousTextFrame === null && pageItem.nextTextFrame === null) return false;
-            if (pageItem.characters.length > 0) return false;
+            /* 段落の改行・強制改行だけなら空とみなす / Paragraph returns and forced line breaks only count as empty */
+            if (!EMPTY_FRAME_TEXT_PATTERN.test(String(pageItem.contents))) return false;
             if (pageItem.fillColor.name !== "None") return false;
             return pageItem.strokeColor.name === "None" || pageItem.strokeWeight === 0;
         } catch (e) {
