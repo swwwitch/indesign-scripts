@@ -8,7 +8,7 @@ Name=配置した PDF・AI ファイルをオブジェクトに変換
 Name[en]=Convert a Placed PDF or AI File to Objects
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.3.1
+Version=1.3.2
 Release-Date=2026-12-12
 Tags=misc,その他
 X-com.swwwitch-Script-Name=IdConvertPlacedPdfToObjects
@@ -31,13 +31,13 @@ SCRIPTMETA-END
 - AI ファイルは［PDF 互換ファイルを作成］をオンにして保存したものだけが対象です。Illustrator のドキュメントとして開き、保存せずに閉じます
 - AI ファイルにリンク配置された画像は、元のファイルがあり回転・シアー・反転がなければ、PNG にせず元の画像ファイルで配置します
 - 左揃えの本文は1行目の字下げで段落を分け、右端まで届いた行は改行せずにつないで InDesign で折り返します。空白だけのテキストは作りません
-- カーニング（方式と手動の値）・プロポーショナルメトリクス・文字ツメ・文字前後のアキ・文字組みアキ量設定は再現します。文字組みアキ量設定の「約物半角」「ツメ組み」と、InDesign のドキュメントにないカスタムの設定は「行末約物半角」にします
+- カーニング（方式と手動の値）・プロポーショナルメトリクス・文字ツメ・文字前後のアキ・文字組みアキ量設定は再現します。約物半角・ツメ組みは同じ組み方の設定をドキュメントに作り、InDesign のドキュメントにないカスタムの設定は「行末約物半角」にします
 - 不透明度・効果（ドロップシャドウなど）・不透明マスク、AI ファイルの複数の塗り・線とブラシ、配置フレームの回転・シアーは再現しません
 - Illustrator is required. Re-reading garbled text and turning outlined characters back into text work on macOS only
 - AI files must be saved with Create PDF Compatible File on. They are opened as Illustrator documents and closed without saving
 - Images linked in an AI file are placed from the original image files when the file is found and the image is not rotated, sheared or flipped
 - Left-aligned body text is split into paragraphs at first-line indents, and lines that reach the right edge run on so InDesign rewraps them. Text made only of spaces is not created
-- Kerning (method and manual values), proportional metrics, tsume, aki before and after characters and mojikumi sets are reproduced. The YakumonoHankaku and TsumeGumi sets, and custom sets not in the InDesign document, become the line-end half-width set
+- Kerning (method and manual values), proportional metrics, tsume, aki before and after characters and mojikumi sets are reproduced. For YakumonoHankaku and TsumeGumi, matching sets are created in the document; custom sets not in the InDesign document become the line-end half-width set
 - Opacity, effects, opacity masks, multiple fills and strokes and brushes in AI files, and the rotation or shear of the placed frame are not reproduced
 */
 
@@ -85,7 +85,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.3.1",
+    "Version": "1.3.2",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-12-12",
     "Name": "配置した PDF・AI ファイルをオブジェクトに変換",
@@ -190,9 +190,19 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         YakumonoZenkaku: "LINE_END_ALL_ONE_EM_ENUM",
         BetaGumi: "LINE_END_ALL_ONE_EM_ENUM"
     };
-    /* InDesign に同じものがない設定（約物半角・ツメ組み・ドキュメントにないカスタムの設定）は「行末約物半角」にする
-       Sets with no InDesign equivalent become the line-end half-width set */
+    /* InDesign のドキュメントにないカスタムの設定は「行末約物半角」にする / Custom sets missing from the document become the line-end half-width set */
     var MOJIKUMI_FALLBACK_TABLE = "LINE_END_ALL_ONE_HALF_EM_ENUM";
+
+    /* InDesign に組み込みのない約物半角・ツメ組みは、「行末約物半角」を元にアキを上書きした設定をドキュメントに作る（2026-12-13 実測）。
+       overrideMojikumiAkiList の1件は [前の文字のクラス, 後ろの文字のクラス, true, 最小, 最適, 最大（em）, 優先順位, false]。
+       あとの件が前の件より優先される。クラスの番号は InDesign の内部の値で、1 文字ずつ上書きして調べた
+       YakumonoHankaku and TsumeGumi have no built-in InDesign set; a set based on the line-end half-width set with overridden aki is created */
+    var MOJIKUMI_EMULATED_SETS = { YakumonoHankaku: true, TsumeGumi: true };
+    var MOJIKUMI_CLASS_MAX = 60;                                     /* 上書きするクラスの番号の上限 / highest class code to override */
+    var MOJIKUMI_PUNCTUATION_CLASSES = [1, 2, 6, 21, 26, 27, 28, 29, 30, 31]; /* 括弧・読点・句点（中点・区切り約物は含めない）/ brackets, commas and periods */
+    var MOJIKUMI_PERIOD_CLASSES = [6, 31];                           /* 句点（。．）/ periods */
+    var MOJIKUMI_LINE_END_CLASS = 22;                                /* 行末 / line end */
+    var MOJIKUMI_TSUME_PERIOD_AKI = 0.125;                           /* ツメ組みの句点のあとのアキ（八分）/ space after periods in TsumeGumi */
 
     /* Illustrator の段落の揃え → InDesign / Paragraph alignment from Illustrator to InDesign */
     var JUSTIFICATION_NAMES = {
@@ -444,10 +454,10 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             alreadyOpen: { ja: "Illustrator で同じファイルのドキュメントが開かれています。閉じてから実行してください。", en: "The same file is open as a document in Illustrator. Close it and try again." },
             nothingFound: { ja: "変換できるオブジェクトがありませんでした。", en: "Nothing could be converted." }
         },
-        /* Illustrator の文字組みアキ量設定の名前（結果に出す）/ Names of Illustrator mojikumi sets shown in the result */
-        mojikumiName: {
-            YakumonoHankaku: { ja: "約物半角", en: "YakumonoHankaku" },
-            TsumeGumi: { ja: "ツメ組み", en: "TsumeGumi" }
+        /* Illustrator と同じ組み方にするため InDesign に作る文字組みアキ量設定の名前 / Names of the mojikumi sets created to match Illustrator */
+        mojikumiTableName: {
+            YakumonoHankaku: { ja: "約物半角（Illustrator）", en: "YakumonoHankaku (Illustrator)" },
+            TsumeGumi: { ja: "ツメ組み（Illustrator）", en: "TsumeGumi (Illustrator)" }
         },
         progress: {
             waiting: { ja: "Illustrator でファイルを読んでいます... {seconds} 秒", en: "Reading the file in Illustrator... {seconds} s" },
@@ -512,8 +522,12 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             garbledWindows: { ja: "文字が化けているテキストがあるようです（{count} 個）。Windows では読み直せません。", en: "Some text looks garbled ({count}). It cannot be re-read on Windows." },
             kangxi: { ja: "康煕部首を通常の漢字に置き換えました : {count} 文字", en: "Kangxi radicals replaced with regular kanji: {count}" },
             mojikumiFallback: {
-                ja: "文字組みアキ量設定{names}は InDesign に同じものがないので、「行末約物半角」にしました。",
-                en: "Mojikumi sets with no InDesign equivalent became the line-end half-width set: {names}"
+                ja: "文字組みアキ量設定{names}は InDesign のドキュメントにないので、「行末約物半角」にしました。",
+                en: "Mojikumi sets not in the InDesign document became the line-end half-width set: {names}"
+            },
+            mojikumiCreated: {
+                ja: "Illustrator と同じ組み方の文字組みアキ量設定を作りました : {names}",
+                en: "Mojikumi sets created to match Illustrator: {names}"
             },
             spotToProcess: { ja: "ドキュメントにないスポットカラーをプロセスカラーにしました : {names}", en: "Spot colors not in the document became process colors: {names}" },
             imageFolder: { ja: "画像の保存先 : {path}", en: "Images saved in: {path}" },
@@ -4831,25 +4845,91 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     }
 
     /**
-     * Illustrator の文字組みアキ量設定を、InDesign で当てる値の目印にする。同じものがなければ「行末約物半角」にして結果に出す
+     * Illustrator の文字組みアキ量設定を、InDesign で当てる値の目印にする。
+     * 約物半角・ツメ組みは同じ組み方の設定をドキュメントに作る。ドキュメントにないカスタムの設定は「行末約物半角」にして結果に出す
      * @param {string|null} sourceMojikumi - Illustrator で読んだ値（"" は「なし」、組み込みは ID、カスタムは名前）。null は読めなかった
      * @param {Object} context - 再構築の文脈
-     * @returns {string|null} "nothing" / "enum:MojikumiTableDefaults の名前" / "table:カスタムの名前"。null なら当てない
+     * @returns {string|null} "nothing" / "enum:MojikumiTableDefaults の名前" / "table:ドキュメントの設定の名前"。null なら当てない
      */
     function resolveMojikumi(sourceMojikumi, context) {
         if (typeof sourceMojikumi !== "string") return null;
         if (sourceMojikumi === "") return "nothing";
         if (MOJIKUMI_TABLES.hasOwnProperty(sourceMojikumi)) return "enum:" + MOJIKUMI_TABLES[sourceMojikumi];
-        var isBuiltIn = sourceMojikumi === "YakumonoHankaku" || sourceMojikumi === "TsumeGumi";
-        if (!isBuiltIn && context.doc.mojikumiTables.itemByName(sourceMojikumi).isValid) return "table:" + sourceMojikumi;
-        var displayName = isBuiltIn ? getLabel("mojikumiName." + sourceMojikumi) : sourceMojikumi;
-        var fallbacks = context.report.mojikumiFallbacks;
-        var isListed = false;
-        for (var i = 0; i < fallbacks.length; i++) {
-            if (fallbacks[i] === displayName) isListed = true;
-        }
-        if (!isListed) fallbacks.push(displayName);
+        if (MOJIKUMI_EMULATED_SETS.hasOwnProperty(sourceMojikumi)) return "table:" + getEmulatedMojikumiTable(sourceMojikumi, context);
+        if (context.doc.mojikumiTables.itemByName(sourceMojikumi).isValid) return "table:" + sourceMojikumi;
+        addUniqueName(context.report.mojikumiFallbacks, sourceMojikumi);
         return "enum:" + MOJIKUMI_FALLBACK_TABLE;
+    }
+
+    /**
+     * 約物半角・ツメ組みと同じ組み方の文字組みアキ量設定を返す（ドキュメントになければ作る）
+     * @param {string} setId - Illustrator の設定の ID（"YakumonoHankaku" / "TsumeGumi"）
+     * @param {Object} context - 再構築の文脈
+     * @returns {string} 設定の名前
+     */
+    function getEmulatedMojikumiTable(setId, context) {
+        var tableName = getLabel("mojikumiTableName." + setId);
+        if (!context.doc.mojikumiTables.itemByName(tableName).isValid) {
+            context.doc.mojikumiTables.add({
+                name: tableName,
+                basedOnMojikumiSet: MojikumiTableDefaults.LINE_END_ALL_ONE_HALF_EM_ENUM,
+                overrideMojikumiAkiList: createEmulatedAkiList(setId)
+            });
+            addUniqueName(context.report.mojikumiCreated, tableName);
+        }
+        return tableName;
+    }
+
+    /**
+     * 約物半角・ツメ組みのアキの上書きの一覧を作る。
+     * 約物半角：括弧・読点・句点の前後をベタにする（中点の四分アキと和欧間は残す）。
+     * ツメ組み：すべてベタにし、句点のあと（約物と行末を除く）だけ八分アキにする
+     * @param {string} setId - Illustrator の設定の ID
+     * @returns {Array} overrideMojikumiAkiList に入れる一覧
+     */
+    function createEmulatedAkiList(setId) {
+        var akiList = [];
+        var isTsume = setId === "TsumeGumi";
+        for (var previousClass = 0; previousClass <= MOJIKUMI_CLASS_MAX; previousClass++) {
+            for (var nextClass = 0; nextClass <= MOJIKUMI_CLASS_MAX; nextClass++) {
+                if (!isTsume && !isInList(MOJIKUMI_PUNCTUATION_CLASSES, previousClass) && !isInList(MOJIKUMI_PUNCTUATION_CLASSES, nextClass)) continue;
+                akiList.push([previousClass, nextClass, false, 0, 0, 0, 1, false]);
+                akiList.push([previousClass, nextClass, true, 0, 0, 0, 1, false]);
+            }
+        }
+        if (isTsume) {
+            /* あとの件が優先されるので、ベタのあとに足す / later entries win, so these go after the zero entries */
+            for (var p = 0; p < MOJIKUMI_PERIOD_CLASSES.length; p++) {
+                for (var sideClass = 0; sideClass <= MOJIKUMI_CLASS_MAX; sideClass++) {
+                    if (isInList(MOJIKUMI_PUNCTUATION_CLASSES, sideClass) || sideClass === MOJIKUMI_LINE_END_CLASS) continue;
+                    akiList.push([MOJIKUMI_PERIOD_CLASSES[p], sideClass, true, MOJIKUMI_TSUME_PERIOD_AKI, MOJIKUMI_TSUME_PERIOD_AKI, MOJIKUMI_TSUME_PERIOD_AKI, 1, false]);
+                }
+            }
+        }
+        return akiList;
+    }
+
+    /**
+     * 配列に値が含まれるか
+     * @param {Array} list - 配列
+     * @param {*} value - 値
+     * @returns {boolean} 含まれれば true
+     */
+    function isInList(list, value) {
+        for (var i = 0; i < list.length; i++) {
+            if (list[i] === value) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 名前の一覧に、まだなければ足す
+     * @param {Array} names - 名前の一覧
+     * @param {string} name - 名前
+     * @returns {void}
+     */
+    function addUniqueName(names, name) {
+        if (!isInList(names, name)) names.push(name);
     }
 
     /**
@@ -5389,6 +5469,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             missingFonts: [],
             spotToProcess: [],
             mojikumiFallbacks: [],
+            mojikumiCreated: [],
             rasterReasons: {},
             pngReasons: {},
             positionMode: "",
@@ -5454,6 +5535,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         if (counts.rereadFailed > 0) lines.push("- " + getLabel("report.rereadFailed", { count: counts.rereadFailed }));
         if (counts.garbledOnWindows > 0) lines.push("- " + getLabel("report.garbledWindows", { count: counts.garbledOnWindows }));
         if (counts.kangxi > 0) lines.push("- " + getLabel("report.kangxi", { count: counts.kangxi }));
+        if (report.mojikumiCreated.length > 0) lines.push("- " + getLabel("report.mojikumiCreated", { names: report.mojikumiCreated.join(getCurrentLang() === "ja" ? "、" : ", ") }));
         if (report.mojikumiFallbacks.length > 0) {
             var quotedNames = [];
             for (var m = 0; m < report.mojikumiFallbacks.length; m++) {
