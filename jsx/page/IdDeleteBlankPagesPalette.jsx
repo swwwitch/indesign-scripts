@@ -9,7 +9,7 @@ Name=白ページを削除
 Name[en]=Delete blank pages
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.1.0
+Version=1.2.0
 Release-Date=2026-12-13
 Tags=page,ページ
 X-com.swwwitch-Script-Name=IdDeleteBlankPages
@@ -33,6 +33,7 @@ SCRIPTMETA-END
 - ペーストボードにオブジェクトがある見開きは、すべてのページが対象でも一覧に入れません
 - すべてのページが対象のときは、先頭のページを一覧に入れません
 - 削除する直前に、そのページがまだ削除できるかを確かめます
+- ［空のスレッドテキストを対象にする］では、文字が入っていない、塗りと線のない、ほかのフレームとつながったテキストフレームを数えません（つながっていない空のフレームは数えます）
 
 ### Notes
 - Parent page items are ignored, including overridden ones
@@ -40,6 +41,7 @@ SCRIPTMETA-END
 - A spread with objects on its pasteboard is not listed even when all of its pages qualify
 - When every page qualifies, the first page is not listed
 - Right before deleting, the script checks again that the page can still be deleted
+- With "Include empty threaded text frames", threaded text frames with no text, no fill and no stroke are ignored (unthreaded empty frames still count)
 */
 
 // =========================================
@@ -86,7 +88,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.1.0",
+    "Version": "1.2.0",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-12-13",
     "Name": "白ページを削除",
@@ -135,6 +137,11 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
 
     /* 冒頭の #targetengine と同じ名前 / Same name as the #targetengine directive at the top */
     var PALETTE_ENGINE_NAME = "IdDeleteBlankPagesPalette";
+
+    /* ［空のスレッドテキストを対象にする］の初期値（InDesign を終了するまで、前回の選択を $.global に覚える）
+       / Initial value of "Include empty threaded text frames" (the last choice is kept in $.global until InDesign quits) */
+    var DEFAULT_INCLUDE_EMPTY_THREADS = true;
+    var INCLUDE_EMPTY_THREADS_GLOBAL_KEY = "__IdDeleteBlankPagesIncludeEmptyThreads";
 
     /* ランチャーの $.evalFile から呼ばれると #targetengine が効かず、呼び出し元のエンジンが終わるとパレットが消える。
        このファイルを doScript で自分のエンジンに開き直す
@@ -1134,6 +1141,9 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         column: {
             page: { ja: "ページ", en: "Page" }
         },
+        option: {
+            includeEmptyThreads: { ja: "空のスレッドテキストを対象にする", en: "Include empty threaded text frames" }
+        },
         note: {
             hint:           { ja: "選ぶとそのページに移動します。", en: "Select a page to go to it." },
             empty:          { ja: "削除できるページはありません。", en: "There are no pages to delete." },
@@ -1148,6 +1158,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         },
         tooltip: {
             list:       { ja: "選ぶとそのページに移動します", en: "Select a page to go to it" },
+            includeEmptyThreads: { ja: "文字が入っていない、ほかのフレームとつながったテキストフレーム（塗り・線なし）だけのページも対象にします", en: "Also lists pages whose only objects are threaded text frames with no text, fill or stroke" },
             refresh:    { ja: "アクティブなドキュメントのページを読み直します", en: "Reloads the pages of the active document" },
             deleteAll:  { ja: "一覧のページをすべて削除します", en: "Deletes every page in the list" },
             deletePage: { ja: "選んでいるページに移動してから削除し、次のページに移動します", en: "Goes to the selected page, deletes it, and goes to the next page" }
@@ -1194,15 +1205,35 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     }
 
     /**
+     * 空のスレッドテキストか（文字が入っていない、ほかのフレームとつながったテキストフレームで、塗りも線もない）
+     * @param {PageItem} pageItem - 対象のオブジェクト
+     * @returns {boolean} 空のスレッドテキストなら true
+     */
+    function isEmptyThreadedFrame(pageItem) {
+        if (pageItem.constructor.name !== "TextFrame") return false;
+        try {
+            if (pageItem.previousTextFrame === null && pageItem.nextTextFrame === null) return false;
+            if (pageItem.characters.length > 0) return false;
+            if (pageItem.fillColor.name !== "None") return false;
+            return pageItem.strokeColor.name === "None" || pageItem.strokeWeight === 0;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    /**
      * 親ページのオブジェクトのほかにオブジェクトがないページか。
      * page.pageItems にオーバーライドしていない親ページのオブジェクトは入らず、オーバーライドしたものは入るので、それを除いて数える
      * @param {Page} page - 対象のページ
-     * @returns {boolean} 親ページのオブジェクトしかなければ true
+     * @param {boolean} includeEmptyThreads - 空のスレッドテキストも数えないなら true
+     * @returns {boolean} 親ページのオブジェクト（と空のスレッドテキスト）しかなければ true
      */
-    function isBlankPage(page) {
+    function isBlankPage(page, includeEmptyThreads) {
         var pageItems = page.pageItems.everyItem().getElements();
         for (var i = 0; i < pageItems.length; i++) {
-            if (!isOverriddenMasterItem(pageItems[i])) return false;
+            if (isOverriddenMasterItem(pageItems[i])) continue;
+            if (includeEmptyThreads && isEmptyThreadedFrame(pageItems[i])) continue;
+            return false;
         }
         return true;
     }
@@ -1223,9 +1254,10 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     /**
      * 親ページのオブジェクト（オーバーライドしたものも）のほかにオブジェクトがないページを集める
      * @param {Document} targetDoc - 対象のドキュメント
+     * @param {boolean} includeEmptyThreads - 空のスレッドテキストだけのページも対象にするなら true
      * @returns {{entries: BlankPageEntry[], keptByPasteboard: number, keptFirstPage: boolean}} 削除できるページ（ドキュメントの並び順）と、外した理由ごとの数
      */
-    function collectBlankPages(targetDoc) {
+    function collectBlankPages(targetDoc, includeEmptyThreads) {
         var result = { entries: [], keptByPasteboard: 0, keptFirstPage: false };
         var blankTotal = [];
         var spreads = targetDoc.spreads.everyItem().getElements();
@@ -1233,7 +1265,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             var spreadPages = spreads[i].pages.everyItem().getElements();
             var blankPages = [];
             for (var j = 0; j < spreadPages.length; j++) {
-                if (isBlankPage(spreadPages[j])) blankPages.push(spreadPages[j]);
+                if (isBlankPage(spreadPages[j], includeEmptyThreads)) blankPages.push(spreadPages[j]);
             }
             if (blankPages.length === 0) continue;
             /* 見開きのページをすべて消すと、ペーストボードのオブジェクトも見開きごと消えるので外す
@@ -1259,14 +1291,24 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      * 一覧のページの id が、今も削除できるページに入っているか
      * @param {Document} targetDoc - 対象のドキュメント
      * @param {number} pageId - ページの id
+     * @param {boolean} includeEmptyThreads - 空のスレッドテキストだけのページも対象にするなら true
      * @returns {boolean} 削除できれば true
      */
-    function isStillDeletable(targetDoc, pageId) {
-        var entries = collectBlankPages(targetDoc).entries;
+    function isStillDeletable(targetDoc, pageId, includeEmptyThreads) {
+        var entries = collectBlankPages(targetDoc, includeEmptyThreads).entries;
         for (var i = 0; i < entries.length; i++) {
             if (entries[i].id === pageId) return true;
         }
         return false;
+    }
+
+    /**
+     * ［空のスレッドテキストを対象にする］の今の値（前回の選択、無ければ初期値）
+     * @returns {boolean} 対象にするなら true
+     */
+    function isIncludingEmptyThreads() {
+        var savedValue = $.global[INCLUDE_EMPTY_THREADS_GLOBAL_KEY];
+        return (typeof savedValue === "boolean") ? savedValue : DEFAULT_INCLUDE_EMPTY_THREADS;
     }
 
     // =========================================
@@ -1358,6 +1400,10 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         var pagePalette = new Window("palette", getLabel("palette.title", [listedEntries.length])); /* バージョンは左下に出す / the version is shown at the bottom left */
         setupWindow(pagePalette);
 
+        var includeThreadsCheckbox = pagePalette.add("checkbox", undefined, getLabel("option.includeEmptyThreads"));
+        includeThreadsCheckbox.value = isIncludingEmptyThreads();
+        includeThreadsCheckbox.helpTip = getLabel("tooltip.includeEmptyThreads");
+
         var pageList = pagePalette.add("listbox", [0, 0, LIST_SIZE[0], LIST_SIZE[1]], "", {
             multiselect: false,
             numberOfColumns: 1,
@@ -1404,7 +1450,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
          */
         function reloadList(keepId, fallbackIndex) {
             var reloaded = listedDocument.isValid
-                ? collectBlankPages(listedDocument)
+                ? collectBlankPages(listedDocument, includeThreadsCheckbox.value)
                 : { entries: [], keptByPasteboard: 0, keptFirstPage: false };
             listedEntries = reloaded.entries;
             isFilling = true;
@@ -1450,7 +1496,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             }
             var entry = listedEntries[selectedIndex];
             /* 開いている間にページが変わっていることがあるので、削除の直前に確かめる / The document may have changed while the palette was open */
-            if (!isStillDeletable(listedDocument, entry.id)) {
+            if (!isStillDeletable(listedDocument, entry.id, includeThreadsCheckbox.value)) {
                 alert(getLabel("alert.notDeletable"));
                 reloadList(null, selectedIndex);
                 showSelectedPage();
@@ -1477,6 +1523,13 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             if (!confirm(getLabel("confirm.deleteAll", [listedEntries.length]), true)) return;
             removePages(listedDocument, listedEntries);
             reloadList(null, 0);
+            showSelectedPage();
+        };
+
+        includeThreadsCheckbox.onClick = function () {
+            $.global[INCLUDE_EMPTY_THREADS_GLOBAL_KEY] = includeThreadsCheckbox.value;
+            var selectedIndex = getSelectedIndex();
+            reloadList(selectedIndex >= 0 ? listedEntries[selectedIndex].id : null);
             showSelectedPage();
         };
 
@@ -1532,7 +1585,9 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             return;
         }
         var doc = app.activeDocument;
-        var found = collectBlankPages(doc);
+        /* オプションを入れたときに対象があればパレットを開く（パレットでオプションを切り替えられるように）
+           Open the palette when there are pages with the option on, so the option can be switched there */
+        var found = collectBlankPages(doc, true);
         if (found.entries.length === 0) {
             var noneMessage = getLabel("alert.noBlankPages");
             if (found.keptByPasteboard > 0) noneMessage += "\n\n" + getLabel("note.keptPasteboard", [found.keptByPasteboard]);

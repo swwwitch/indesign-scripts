@@ -13,6 +13,7 @@ Lists the pages of the active document that have no objects other than their par
 ### Features
 
 - When such pages exist, lists them in a palette; otherwise only shows a message
+- Include empty threaded text frames: also lists pages whose only objects are threaded text frames with no text, fill or stroke. Switching it reloads the list. The last choice is kept until InDesign quits (on by default)
 - Selecting a page in the list goes to it (the first page is shown when the palette opens)
 - Delete: goes to the selected page, deletes it and goes to the next page
 - Delete All: deletes every page in the list (No is the default button of the confirmation)
@@ -30,23 +31,27 @@ Lists the pages of the active document that have no objects other than their par
 
 - Parent page items are ignored, including overridden ones. A page is deleted even when an overridden text frame on it holds text.
 - Objects on hidden or locked layers count too.
-- Empty text frames count as objects.
+- Empty text frames count as objects. "Include empty threaded text frames" ignores only frames that are threaded, hold no characters at all and have no fill or stroke (a frame holding only a return still counts).
+- Empty threaded frames are deleted with the page, and the thread is relinked between the frames before and after.
 - A spread with objects on its pasteboard is not listed even when all of its pages qualify (deleting the pages would remove the spread together with those objects).
 - When every page qualifies, the first page is not listed.
 - A page that received an object while the palette was open is checked right before deleting and kept.
 - In a facing-pages document, the left and right sides of the remaining pages may change.
+
+- The option's initial value can be changed with `DEFAULT_INCLUDE_EMPTY_THREADS` in the Settings block at the top of the script.
 
 ### Script info
 
 | Item | Value |
 | --- | --- |
 | File | `jsx/page/IdDeleteBlankPagesPalette.jsx` |
-| Version | v1.1.0 |
+| Version | v1.2.0 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-13 |
 | Last updated | 2026-12-13 |
 
 ### Update History
+- v1.2.0 (2026-12-13) Added "Include empty threaded text frames"
 - v1.1.0 (2026-12-13) Lists the pages in a palette so you can go to a page and delete pages one by one, and ignores overridden parent page items too (file renamed to IdDeleteBlankPagesPalette.jsx)
 - v1.0.0 (2026-12-13) First release
 
