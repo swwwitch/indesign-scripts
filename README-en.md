@@ -48,11 +48,11 @@ Details: [README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-
 
 ### Delete blank pages
 
-Deletes, after confirmation, the pages that have no objects other than their parent page items. Pages that show only page numbers or running heads are included.
+Lists the pages that have no objects other than their parent page items in a palette, and deletes the selected page after going to it. Pages that show only page numbers or running heads are included.
 
-https://github.com/swwwitch/indesign-scripts/blob/main/jsx/page/IdDeleteBlankPages.jsx
+https://github.com/swwwitch/indesign-scripts/blob/main/jsx/page/IdDeleteBlankPagesPalette.jsx
 
-Details: [README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdDeleteBlankPages.md)
+Details: [README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdDeleteBlankPagesPalette.md)
 
 
 ## Paragraph styles
