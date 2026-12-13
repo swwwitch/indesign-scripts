@@ -20,6 +20,8 @@ Reads one page of a linked PDF, or one artboard of a linked AI (Illustrator) fil
   - Embedded images, missing links, rotated, sheared or flipped images, and placed PDF, AI, EPS, SVG and similar files become PNG files. The result shows how many, by reason
 - **Text**: rebuilt as editable text frames
   - Font, size, tracking, leading, color, horizontal and vertical scale, alignment, indents, space before and after, and rotation
+  - Kerning method (Metrics, Optical, Japanese fixed-width or none) and manual kerning values, proportional metrics, tsume, and aki before and after characters
+  - Mojikumi sets become the InDesign set that places the characters the same way (none, line-end half-width, line-end uke full/half-width, or full-width punctuation). Custom sets are used when the InDesign document has one with the same name
   - Paragraph and character styles are created and applied
 - **Merging split text**: text in PDFs is often split into lines, words or single characters; it is joined into lines and paragraphs
   - Left-aligned body text is split into paragraphs at first-line indents (0 to 3 characters), and the indent becomes the paragraph's first-line indent
@@ -83,6 +85,7 @@ Reads one page of a linked PDF, or one artboard of a linked AI (Illustrator) fil
   - Rotation and shear of the placed frame
   - The start offset of dashed lines
 - Rotated text is not merged.
+- The YakumonoHankaku and TsumeGumi mojikumi sets, and custom sets not in the InDesign document, have no InDesign equivalent; they become the line-end half-width set and are listed in the result. Optical kerning and tsume are computed differently in Illustrator and InDesign, so characters may shift slightly from the original.
 - Paragraphs whose lines run on are wrapped with InDesign's Adobe Japanese Single-line Composer. When fonts are substituted, the line breaks may differ from the original.
 - In text whose paragraphs have no first-line indent, a paragraph whose last line reaches the right edge runs on into the next paragraph.
 - Text made only of spaces is not created; the count appears under Not created in the result (also with Do not merge).
@@ -99,13 +102,14 @@ Reads one page of a linked PDF, or one artboard of a linked AI (Illustrator) fil
 | Item | Details |
 | --- | --- |
 | File | `jsx/misc/IdConvertPlacedPdfToObjects.jsx` |
-| Version | v1.3.0 |
+| Version | v1.3.1 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-12 |
 | Last updated | 2026-12-13 |
 
 ### Update History
 
+- v1.3.1 (2026-12-13) Kerning method (Metrics, Optical, Japanese fixed-width or none) and manual kerning values, proportional metrics, tsume, aki before and after characters, and mojikumi sets are carried over from Illustrator
 - v1.3.0 (2026-12-13) Characters that Illustrator turns into outlines (such as the half-width digits and Latin letters in PDFs exported from Word) are re-read with PDFKit and turned back into text (macOS)
 - v1.2.0 (2026-12-12) Images linked in an AI file are placed from the original image files instead of being exported as PNG. Body text in PDFs exported from Word no longer splits into separate frames at first-line indents and short last lines; it is gathered into paragraphs, and lines that reach the right edge are rewrapped by InDesign. Text made only of spaces no longer becomes a text frame
 - v1.1.2 (2026-12-12) Renamed the option "Insert spaces where text is joined" to "Keep gaps as spaces"

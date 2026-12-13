@@ -8,7 +8,7 @@ Name=配置した PDF・AI ファイルをオブジェクトに変換
 Name[en]=Convert a Placed PDF or AI File to Objects
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.3.0
+Version=1.3.1
 Release-Date=2026-12-12
 Tags=misc,その他
 X-com.swwwitch-Script-Name=IdConvertPlacedPdfToObjects
@@ -31,11 +31,13 @@ SCRIPTMETA-END
 - AI ファイルは［PDF 互換ファイルを作成］をオンにして保存したものだけが対象です。Illustrator のドキュメントとして開き、保存せずに閉じます
 - AI ファイルにリンク配置された画像は、元のファイルがあり回転・シアー・反転がなければ、PNG にせず元の画像ファイルで配置します
 - 左揃えの本文は1行目の字下げで段落を分け、右端まで届いた行は改行せずにつないで InDesign で折り返します。空白だけのテキストは作りません
+- カーニング（方式と手動の値）・プロポーショナルメトリクス・文字ツメ・文字前後のアキ・文字組みアキ量設定は再現します。文字組みアキ量設定の「約物半角」「ツメ組み」と、InDesign のドキュメントにないカスタムの設定は「行末約物半角」にします
 - 不透明度・効果（ドロップシャドウなど）・不透明マスク、AI ファイルの複数の塗り・線とブラシ、配置フレームの回転・シアーは再現しません
 - Illustrator is required. Re-reading garbled text and turning outlined characters back into text work on macOS only
 - AI files must be saved with Create PDF Compatible File on. They are opened as Illustrator documents and closed without saving
 - Images linked in an AI file are placed from the original image files when the file is found and the image is not rotated, sheared or flipped
 - Left-aligned body text is split into paragraphs at first-line indents, and lines that reach the right edge run on so InDesign rewraps them. Text made only of spaces is not created
+- Kerning (method and manual values), proportional metrics, tsume, aki before and after characters and mojikumi sets are reproduced. The YakumonoHankaku and TsumeGumi sets, and custom sets not in the InDesign document, become the line-end half-width set
 - Opacity, effects, opacity masks, multiple fills and strokes and brushes in AI files, and the rotation or shear of the placed frame are not reproduced
 */
 
@@ -83,7 +85,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.3.0",
+    "Version": "1.3.1",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-12-12",
     "Name": "配置した PDF・AI ファイルをオブジェクトに変換",
@@ -171,6 +173,26 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         DARKEN: "DARKEN", LIGHTEN: "LIGHTEN", DIFFERENCE: "DIFFERENCE", EXCLUSION: "EXCLUSION",
         HUE: "HUE", SATURATIONBLEND: "SATURATION", COLORBLEND: "COLOR", LUMINOSITY: "LUMINOSITY"
     };
+
+    /* Illustrator のカーニングの方式 → InDesign（AUTO は「メトリクス」、METRICSROMANONLY は「和文等幅」）/ Kerning methods from Illustrator to InDesign */
+    var KERNING_METHOD_NAMES = {
+        AUTO: "$ID/Metrics", OPTICAL: "$ID/Optical", METRICSROMANONLY: "$ID/Metrics - Roman Only", NOAUTOKERN: "$ID/None"
+    };
+
+    /* Illustrator の文字組みアキ量設定（読み取りで返る ID）→ InDesign の文字組みアキ量設定（MojikumiTableDefaults）。
+       1行で組んで文字の位置を比べ、同じになるものを選んだ（2026-12-13 実測）。行末約物全角は InDesign の「行末受け約物全角 / 半角」、
+       行末約物全角/半角・ベタ組みは「約物全角」と同じ位置になる
+       Illustrator mojikumi IDs to InDesign mojikumi tables, chosen by comparing character positions */
+    var MOJIKUMI_TABLES = {
+        GyomatsuYakumonoHankaku: "LINE_END_ALL_ONE_HALF_EM_ENUM",
+        GyomatsuYakumonoZenkaku: "LINE_END_UKE_NO_FLOAT_ENUM",
+        GyomatsuYakumonoZenkakuOrHankaku: "LINE_END_ALL_ONE_EM_ENUM",
+        YakumonoZenkaku: "LINE_END_ALL_ONE_EM_ENUM",
+        BetaGumi: "LINE_END_ALL_ONE_EM_ENUM"
+    };
+    /* InDesign に同じものがない設定（約物半角・ツメ組み・ドキュメントにないカスタムの設定）は「行末約物半角」にする
+       Sets with no InDesign equivalent become the line-end half-width set */
+    var MOJIKUMI_FALLBACK_TABLE = "LINE_END_ALL_ONE_HALF_EM_ENUM";
 
     /* Illustrator の段落の揃え → InDesign / Paragraph alignment from Illustrator to InDesign */
     var JUSTIFICATION_NAMES = {
@@ -422,6 +444,11 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             alreadyOpen: { ja: "Illustrator で同じファイルのドキュメントが開かれています。閉じてから実行してください。", en: "The same file is open as a document in Illustrator. Close it and try again." },
             nothingFound: { ja: "変換できるオブジェクトがありませんでした。", en: "Nothing could be converted." }
         },
+        /* Illustrator の文字組みアキ量設定の名前（結果に出す）/ Names of Illustrator mojikumi sets shown in the result */
+        mojikumiName: {
+            YakumonoHankaku: { ja: "約物半角", en: "YakumonoHankaku" },
+            TsumeGumi: { ja: "ツメ組み", en: "TsumeGumi" }
+        },
         progress: {
             waiting: { ja: "Illustrator でファイルを読んでいます... {seconds} 秒", en: "Reading the file in Illustrator... {seconds} s" },
             launching: { ja: "Illustrator を起動しています... {seconds} 秒", en: "Launching Illustrator... {seconds} s" },
@@ -484,6 +511,10 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             rereadFailed: { ja: "読み直せなかったテキスト : {count} 個（文字が化けたままの可能性があります）", en: "Text that could not be re-read: {count} (may still be garbled)" },
             garbledWindows: { ja: "文字が化けているテキストがあるようです（{count} 個）。Windows では読み直せません。", en: "Some text looks garbled ({count}). It cannot be re-read on Windows." },
             kangxi: { ja: "康煕部首を通常の漢字に置き換えました : {count} 文字", en: "Kangxi radicals replaced with regular kanji: {count}" },
+            mojikumiFallback: {
+                ja: "文字組みアキ量設定{names}は InDesign に同じものがないので、「行末約物半角」にしました。",
+                en: "Mojikumi sets with no InDesign equivalent became the line-end half-width set: {names}"
+            },
             spotToProcess: { ja: "ドキュメントにないスポットカラーをプロセスカラーにしました : {names}", en: "Spot colors not in the document became process colors: {names}" },
             imageFolder: { ja: "画像の保存先 : {path}", en: "Images saved in: {path}" },
             originalHidden: { ja: "元の配置を「{name}」レイヤーに移して隠しました。", en: "The original placement was moved to the hidden layer \"{name}\"." },
@@ -2170,13 +2201,45 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             }
             result.items.push({ type: "path", order: nextOrder(), subpaths: subpaths, evenOdd: evenOdd, paint: paint, clip: clipMask });
         }
+        function readOptionalAttribute(attributes, propertyName) {
+            var value = null;
+            try {
+                value = attributes[propertyName];
+            } catch (attributeError) {
+                value = null;
+            }
+            return value === undefined ? null : value;
+        }
+        function readMojikumi(paragraphAttributes) {
+            var mojikumiName = "";
+            try {
+                mojikumiName = String(paragraphAttributes.mojikumi);
+            } catch (mojikumiError) {
+                mojikumiName = "";
+            }
+            return mojikumiName;
+        }
+        function readManualKerning(character) {
+            var kerning = 0;
+            try {
+                kerning = character.kerning;
+            } catch (kerningError) {
+                kerning = 0;
+            }
+            return typeof kerning === "number" && isFinite(kerning) ? kerning : 0;
+        }
         function readCharacterFormat(textRange) {
             var attributes = textRange.characterAttributes;
             var font = attributes.textFont;
+            var kerningMethod = readOptionalAttribute(attributes, "kerningMethod");
             return {
                 font: { name: font.name, family: font.family, style: font.style },
                 size: attributes.size, tracking: attributes.tracking, leading: attributes.leading, autoLeading: attributes.autoLeading,
                 hScale: attributes.horizontalScale, vScale: attributes.verticalScale, baselineShift: attributes.baselineShift,
+                kerningMethod: kerningMethod === null ? null : enumName(kerningMethod),
+                proportionalMetrics: readOptionalAttribute(attributes, "proportionalMetrics"),
+                tsume: readOptionalAttribute(attributes, "Tsume"),
+                akiLeft: readOptionalAttribute(attributes, "akiLeft"), akiRight: readOptionalAttribute(attributes, "akiRight"),
                 fill: describeColor(attributes.fillColor), stroke: describeColor(attributes.strokeColor), strokeWeight: attributes.strokeWeight
             };
         }
@@ -2218,17 +2281,23 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                     format = wholeFormat;
                 }
                 var formatKey = serializeToSource(format);
-                if (lastRun && lastRun.key === formatKey) {
-                    lastRun.text += characterText;
-                } else {
-                    lastRun = { key: formatKey, text: characterText, format: format };
+                if (!lastRun || lastRun.key !== formatKey) {
+                    lastRun = { key: formatKey, text: "", format: format, count: 0, kerns: [] };
                     record.runs.push(lastRun);
                 }
+                var manualKerning = i > 0 ? readManualKerning(character) : 0;
+                if (manualKerning !== 0) lastRun.kerns.push([lastRun.count, manualKerning]);
+                lastRun.text += characterText;
+                lastRun.count++;
             }
             for (var r = 0; r < record.runs.length; r++) {
                 var run = record.runs[r];
-                var flatRun = run.format;
+                var flatRun = {};
+                for (var formatName in run.format) {
+                    if (run.format.hasOwnProperty(formatName)) flatRun[formatName] = run.format[formatName];
+                }
                 flatRun.text = run.text;
+                if (run.kerns.length > 0) flatRun.kerns = run.kerns;
                 record.runs[r] = flatRun;
             }
             var paragraphs = frame.paragraphs;
@@ -2238,7 +2307,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                     justification: enumName(paragraphAttributes.justification),
                     leftIndent: paragraphAttributes.leftIndent, rightIndent: paragraphAttributes.rightIndent,
                     firstLineIndent: paragraphAttributes.firstLineIndent,
-                    spaceBefore: paragraphAttributes.spaceBefore, spaceAfter: paragraphAttributes.spaceAfter
+                    spaceBefore: paragraphAttributes.spaceBefore, spaceAfter: paragraphAttributes.spaceAfter,
+                    mojikumi: readMojikumi(paragraphAttributes)
                 });
             }
             if (record.runs.length > 0) result.items.push(record);
@@ -3286,13 +3356,21 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         for (var i = 0; i < record.runs.length; i++) {
             var run = record.runs[i];
             var pieces = run.text.replace(/\u0003/g, "\n").split("\r");
+            var pieceStart = 0;
             for (var k = 0; k < pieces.length; k++) {
                 if (k > 0) {
                     paragraphs.push(createParagraphSpec(currentRuns, record.paragraphs[paragraphIndex] || record.paragraphs[0], null, [], record.scale));
                     currentRuns = [];
                     paragraphIndex++;
                 }
-                if (pieces[k].length > 0) currentRuns.push(copyRunWithText(run, pieces[k]));
+                var pieceLength = countCharacters(pieces[k]);
+                if (pieceLength > 0) {
+                    var pieceRun = copyRunWithText(run, pieces[k]);
+                    pieceRun.kerns = sliceKerns(run.kerns, pieceStart, pieceLength);
+                    currentRuns.push(pieceRun);
+                }
+                /* 段落の区切り（\r）の1文字を足す / plus one for the paragraph break */
+                pieceStart += pieceLength + 1;
             }
         }
         if (currentRuns.length > 0 || paragraphs.length === 0) {
@@ -3338,13 +3416,14 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             firstLineIndent: attributes.firstLineIndent,
             spaceBefore: attributes.spaceBefore,
             spaceAfter: attributes.spaceAfter,
+            mojikumi: typeof attributes.mojikumi === "string" ? attributes.mojikumi : null,
             lineLeadings: lineLeadings,
             scale: scale || [1, 1]
         };
     }
 
     /**
-     * 文字の並びを、文字列だけ変えて複製する
+     * 文字の並びを、文字列だけ変えて複製する。手動カーニングは文字の位置に結びつくので引き継がない
      * @param {Object} run - 文字の並び
      * @param {string} text - 新しい文字列
      * @returns {Object} 複製
@@ -3355,7 +3434,25 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             if (run.hasOwnProperty(key)) copiedRun[key] = run[key];
         }
         copiedRun.text = text;
+        copiedRun.kerns = null;
         return copiedRun;
+    }
+
+    /**
+     * 手動カーニングのうち、範囲の中のものを、範囲の先頭からの位置にして返す
+     * @param {Array|null} kerns - 手動カーニング [文字の位置, 値（1/1000 em）] の一覧。位置はその文字の前
+     * @param {number} start - 範囲の先頭の文字の位置
+     * @param {number} length - 範囲の文字数
+     * @returns {Array|null} 範囲の中の手動カーニング。なければ null
+     */
+    function sliceKerns(kerns, start, length) {
+        if (!kerns) return null;
+        var sliced = [];
+        for (var i = 0; i < kerns.length; i++) {
+            var offset = kerns[i][0];
+            if (offset >= start && offset < start + length) sliced.push([offset - start, kerns[i][1]]);
+        }
+        return sliced.length > 0 ? sliced : null;
     }
 
     /**
@@ -4609,6 +4706,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         frame.parentStory.contents = paragraphTexts.join("\r");
         var story = frame.parentStory;
         var characterIndex = 0;
+        var manualKerns = [];
         for (var p = 0; p < task.paragraphs.length; p++) {
             var paragraphSpec = task.paragraphs[p];
             var paragraphLength = countCharacters(paragraphTexts[p]);
@@ -4631,11 +4729,29 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                     if (serializeToSource(characterFormat) !== baseCharacterKey) {
                         story.characters.itemByRange(runStart, runStart + runLength - 1).applyCharacterStyle(getCharacterStyle(characterFormat, context));
                     }
+                    if (run.kerns) {
+                        for (var k = 0; k < run.kerns.length; k++) manualKerns.push([runStart + run.kerns[k][0], run.kerns[k][1]]);
+                    }
                 }
                 runStart += runLength;
             }
             applyLineLeadings(story, characterIndex, paragraphTexts[p], paragraphSpec, paragraphFormat, context);
             characterIndex = paragraphEnd;
+        }
+        applyManualKerns(story, manualKerns);
+    }
+
+    /**
+     * 手動カーニングを当てる。Illustrator も InDesign も、値は文字の前（insertionPoints の同じ位置）に入る
+     * @param {Story} story - ストーリー
+     * @param {Array} manualKerns - [ストーリーの文字の位置, 値（1/1000 em）] の一覧
+     * @returns {void}
+     */
+    function applyManualKerns(story, manualKerns) {
+        for (var i = 0; i < manualKerns.length; i++) {
+            var position = manualKerns[i][0];
+            if (position <= 0 || position >= story.insertionPoints.length) continue;
+            story.insertionPoints[position].kerningValue = Math.round(manualKerns[i][1]);
         }
     }
 
@@ -4677,6 +4793,12 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             hScale: roundTo((run.hScale || 100) * horizontalFactor / verticalFactor, 2),
             vScale: roundTo(run.vScale || 100, 2),
             baselineShift: roundTo((run.baselineShift || 0) * verticalFactor, 3),
+            kerningMethod: KERNING_METHOD_NAMES[run.kerningMethod] || null,
+            /* Illustrator はオプティカルのときプロポーショナルメトリクスを使わない（2026-12-13 実測）/ Illustrator ignores proportional metrics with optical kerning */
+            proportionalMetrics: typeof run.proportionalMetrics === "boolean" ? (run.proportionalMetrics && run.kerningMethod !== "OPTICAL") : null,
+            tsume: typeof run.tsume === "number" ? roundTo(Math.max(0, Math.min(100, run.tsume)) / 100, 3) : null,
+            leadingAki: typeof run.akiLeft === "number" ? roundTo(run.akiLeft, 3) : null,
+            trailingAki: typeof run.akiRight === "number" ? roundTo(run.akiRight, 3) : null,
             fill: run.fill,
             stroke: run.stroke,
             strokeWeight: run.stroke ? roundTo(run.strokeWeight * verticalFactor, 3) : 0
@@ -4701,10 +4823,51 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         format.firstLineIndent = roundTo(paragraphSpec.firstLineIndent * horizontalFactor, 3);
         format.spaceBefore = roundTo(paragraphSpec.spaceBefore * verticalFactor, 3);
         format.spaceAfter = roundTo(paragraphSpec.spaceAfter * verticalFactor, 3);
+        format.mojikumi = resolveMojikumi(paragraphSpec.mojikumi, context);
         var leading = paragraphSpec.lineLeadings.length > 0 ? paragraphSpec.lineLeadings[0] * mapping.scaleY : (baseRun.leading || baseRun.size * 1.2) * verticalFactor;
         format.leading = roundTo(leading, 2);
         if (paragraphSpec.reflow) format.singleLineComposer = true;
         return format;
+    }
+
+    /**
+     * Illustrator の文字組みアキ量設定を、InDesign で当てる値の目印にする。同じものがなければ「行末約物半角」にして結果に出す
+     * @param {string|null} sourceMojikumi - Illustrator で読んだ値（"" は「なし」、組み込みは ID、カスタムは名前）。null は読めなかった
+     * @param {Object} context - 再構築の文脈
+     * @returns {string|null} "nothing" / "enum:MojikumiTableDefaults の名前" / "table:カスタムの名前"。null なら当てない
+     */
+    function resolveMojikumi(sourceMojikumi, context) {
+        if (typeof sourceMojikumi !== "string") return null;
+        if (sourceMojikumi === "") return "nothing";
+        if (MOJIKUMI_TABLES.hasOwnProperty(sourceMojikumi)) return "enum:" + MOJIKUMI_TABLES[sourceMojikumi];
+        var isBuiltIn = sourceMojikumi === "YakumonoHankaku" || sourceMojikumi === "TsumeGumi";
+        if (!isBuiltIn && context.doc.mojikumiTables.itemByName(sourceMojikumi).isValid) return "table:" + sourceMojikumi;
+        var displayName = isBuiltIn ? getLabel("mojikumiName." + sourceMojikumi) : sourceMojikumi;
+        var fallbacks = context.report.mojikumiFallbacks;
+        var isListed = false;
+        for (var i = 0; i < fallbacks.length; i++) {
+            if (fallbacks[i] === displayName) isListed = true;
+        }
+        if (!isListed) fallbacks.push(displayName);
+        return "enum:" + MOJIKUMI_FALLBACK_TABLE;
+    }
+
+    /**
+     * 段落スタイルに文字組みアキ量設定を当てる
+     * @param {ParagraphStyle} paragraphStyle - 段落スタイル
+     * @param {string} mojikumiKey - resolveMojikumi() の値
+     * @returns {void}
+     */
+    function applyMojikumi(paragraphStyle, mojikumiKey) {
+        if (mojikumiKey === "nothing") {
+            /* スタイルに MojikumiTableDefaults.NOTHING を入れると「行末約物半角」に戻るので、文字列で「なし」にする
+               NOTHING set as an enum on a style falls back to the default, so set "none" by its key string */
+            paragraphStyle.mojikumi = "$ID/Nothing";
+        } else if (mojikumiKey.indexOf("enum:") === 0) {
+            paragraphStyle.mojikumi = MojikumiTableDefaults[mojikumiKey.substring(5)];
+        } else if (mojikumiKey.indexOf("table:") === 0) {
+            paragraphStyle.mojikumi = mojikumiKey.substring(6);
+        }
     }
 
     /**
@@ -4758,6 +4921,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         paragraphStyle.spaceBefore = format.spaceBefore;
         paragraphStyle.spaceAfter = format.spaceAfter;
         paragraphStyle.hyphenation = false;
+        if (format.mojikumi) applyMojikumi(paragraphStyle, format.mojikumi);
         if (format.singleLineComposer) {
             /* 段落コンポーザーは段落全体で改行の位置を選び直すので、元の改行に近い単数行コンポーザーにする / the single-line composer keeps the original line breaks */
             try {
@@ -4838,6 +5002,13 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         style.horizontalScale = Math.max(1, Math.min(1000, format.hScale));
         style.verticalScale = Math.max(1, Math.min(1000, format.vScale));
         style.baselineShift = format.baselineShift;
+        /* Illustrator で読めなかった値（null）は当てない。アキの -1 は「自動」。文字ツメは Illustrator が 0〜100、InDesign が 0〜1
+           Values Illustrator could not read stay unset; an aki of -1 means automatic; tsume is 0-100 in Illustrator and 0-1 in InDesign */
+        if (format.kerningMethod) style.kerningMethod = format.kerningMethod;
+        if (format.proportionalMetrics !== null) style.otfProportionalMetrics = format.proportionalMetrics;
+        if (format.tsume !== null) style.tsume = format.tsume;
+        if (format.leadingAki !== null) style.leadingAki = format.leadingAki;
+        if (format.trailingAki !== null) style.trailingAki = format.trailingAki;
         var fillInfo = getColorSwatch(format.fill, context);
         style.fillColor = fillInfo.swatch;
         if (fillInfo.tint < 100) style.fillTint = fillInfo.tint;
@@ -5217,6 +5388,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             firstError: "",
             missingFonts: [],
             spotToProcess: [],
+            mojikumiFallbacks: [],
             rasterReasons: {},
             pngReasons: {},
             positionMode: "",
@@ -5282,6 +5454,13 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         if (counts.rereadFailed > 0) lines.push("- " + getLabel("report.rereadFailed", { count: counts.rereadFailed }));
         if (counts.garbledOnWindows > 0) lines.push("- " + getLabel("report.garbledWindows", { count: counts.garbledOnWindows }));
         if (counts.kangxi > 0) lines.push("- " + getLabel("report.kangxi", { count: counts.kangxi }));
+        if (report.mojikumiFallbacks.length > 0) {
+            var quotedNames = [];
+            for (var m = 0; m < report.mojikumiFallbacks.length; m++) {
+                quotedNames.push(getCurrentLang() === "ja" ? "「" + report.mojikumiFallbacks[m] + "」" : report.mojikumiFallbacks[m]);
+            }
+            lines.push("- " + getLabel("report.mojikumiFallback", { names: quotedNames.join(getCurrentLang() === "ja" ? "" : ", ") }));
+        }
         if (report.spotToProcess.length > 0) lines.push("- " + getLabel("report.spotToProcess", { names: report.spotToProcess.join(", ") }));
         if (report.originalAction === "hide") lines.push("- " + getLabel("report.originalHidden", { name: ORIGINAL_LAYER_NAME }));
         else if (report.originalAction === "remove") lines.push("- " + getLabel("report.originalRemoved"));
