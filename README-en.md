@@ -46,6 +46,14 @@ https://github.com/swwwitch/indesign-scripts/blob/main/jsx/page/IdPlacePdfPages.
 
 Details: [README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdPlacePdfPages.md)
 
+### Delete blank pages
+
+Deletes, after confirmation, the pages that have no objects other than their parent page items. Pages that show only page numbers or running heads are included.
+
+https://github.com/swwwitch/indesign-scripts/blob/main/jsx/page/IdDeleteBlankPages.jsx
+
+Details: [README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdDeleteBlankPages.md)
+
 
 ## Paragraph styles
 

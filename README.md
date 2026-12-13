@@ -49,6 +49,14 @@ https://github.com/swwwitch/indesign-scripts/blob/main/jsx/page/IdPlacePdfPages.
 
 詳細：[README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdPlacePdfPages.md)
 
+### 白ページを削除
+
+親ページのオブジェクトのほかにオブジェクトがないページを、確認してから削除します。ノンブルや柱だけが表示されているページも対象です。
+
+https://github.com/swwwitch/indesign-scripts/blob/main/jsx/page/IdDeleteBlankPages.jsx
+
+詳細：[README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdDeleteBlankPages.md)
+
 ## スタイル
 
 ### 同じテキストが同じ段落スタイルの末尾にナンバリング
