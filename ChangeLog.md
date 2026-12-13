@@ -1,5 +1,11 @@
 # Change Log
 
+## 20261213
+
+### 新しいスクリプトを追加
+
+- [Document fonts の合成フォントを環境設定へ](readme-ja/IdInstallCompositeFonts.md)：開いているドキュメントと同じ階層の「Document fonts」にある合成フォントを、環境設定の CompositeFont フォルダーへ［コピー］［移動］［シンボリックリンクを作成］から選んで置く。同じ名前のファイルは Application Support の控えのフォルダーへ移してから置き換える。反映には InDesign の再起動が必要
+
 ## 20261208
 
 ### 機能追加

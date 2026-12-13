@@ -498,6 +498,14 @@ https://github.com/swwwitch/indesign-scripts/blob/main/jsx/font/IdReplaceDocumen
 
 詳細：[README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdReplaceDocumentFonts.md)
 
+### Document fonts の合成フォントを環境設定へ
+
+開いているドキュメントと同じ階層の「Document fonts」にある合成フォントを、InDesign の環境設定の CompositeFont フォルダーへコピー・移動、またはシンボリックリンクで置きます。同じ名前のファイルは控えを取ってから置き換えます。
+
+https://github.com/swwwitch/indesign-scripts/blob/main/jsx/font/IdInstallCompositeFonts.jsx
+
+詳細：[README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdInstallCompositeFonts.md)
+
 ## グループ
 
 ### 近接するオブジェクトを行・列単位でグループ化
