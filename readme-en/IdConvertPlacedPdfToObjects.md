@@ -32,6 +32,9 @@ Reads one page of a linked PDF, or one artboard of a linked AI (Illustrator) fil
 - **AI files**: AI files saved with Create PDF Compatible File turned on are opened as Illustrator documents and converted
   - The page (artboard) placed in InDesign is converted. Objects that extend past the artboard are clipped to the artboard
   - Symbols are broken apart and rebuilt as paths and other objects
+  - Drop shadows become InDesign drop shadows (offset, blur, opacity, blending mode and color). A drop shadow on a group is applied to a group in InDesign too
+  - Other effects, multiple fills and strokes, and brushes are expanded and rebuilt as paths. Blurred effects become images. When a drop shadow is applied last, the expanded objects get an InDesign drop shadow
+  - Threaded area type is rebuilt as linked text frames
   - Type on a path, graphs, blends, gradient meshes and the like are placed as images
   - Hidden and non-printing layers (including template layers) and hidden objects are not converted. Locked objects are converted
 - **PDFs exported from PowerPoint and similar apps**
@@ -75,14 +78,17 @@ Reads one page of a linked PDF, or one artboard of a linked AI (Illustrator) fil
 - Illustrator is required. The Illustrator of the same generation as InDesign is used first.
 - PDFs and AI files placed as links are supported. Embedded files and EPS files are not. Password-protected PDFs are not supported either.
 - AI files must be saved with Create PDF Compatible File turned on. For other AI files, the script tells you why and stops.
-- Effects (such as drop shadows and blurs), multiple fills and strokes, and brushes in AI files are not reproduced. Objects are rebuilt with the basic fill and stroke, and the result shows how many objects seem to have effects or brushes.
+- Only effects that extend an object's appearance outward (drop shadows, blurs, glows and the like) are found in AI files. Effects that do not, such as Round Corners, cannot be found and are not reproduced.
+- Text, and groups that contain text, are not expanded so that the text stays editable. Effects other than drop shadows are not reproduced on them, and the result shows how many there are. Objects that cannot be expanded are rebuilt with the basic fill and stroke and counted too.
+- Drop shadows colored by Darkness become InDesign drop shadows only for CMYK and grayscale objects. In RGB documents and on gradient fills the color cannot be matched, so the object is expanded and the shadow becomes an image.
+- The drop shadow blur is reproduced with the InDesign size (twice the blur). The softness is nearly the same but not identical.
 - Type on a path in AI files becomes an image, not editable text.
 - Template layers in AI files are skipped as non-printing layers. Layer visibility changed in InDesign's Object Layer Options is not reflected.
 - Re-reading garbled text works on macOS only. On Windows, the result tells you when some text looks garbled.
 - Turning outlined characters back into text works on macOS only. On Windows they stay as paths, as before.
 - Characters with no Illustrator text on the same line (such as a line of digits only) stay as outlines. Restored characters take the font of the text on the same line, so the font differs from the original.
 - The following are not reproduced:
-  - Opacity, effects (such as drop shadows) and opacity masks
+  - Opacity and opacity masks
   - Clipping of the part of a text frame that extends past the artboard
   - Rotation and shear of the placed frame
   - The start offset of dashed lines
@@ -104,13 +110,14 @@ Reads one page of a linked PDF, or one artboard of a linked AI (Illustrator) fil
 | Item | Details |
 | --- | --- |
 | File | `jsx/misc/IdConvertPlacedPdfToObjects.jsx` |
-| Version | v1.3.2 |
+| Version | v1.4.0 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-12 |
 | Last updated | 2026-12-13 |
 
 ### Update History
 
+- v1.4.0 (2026-12-13) Drop shadows in AI files become InDesign drop shadows, and other effects and brushes are expanded and rebuilt as paths. Threaded text is rebuilt with its frames linked
 - v1.3.2 (2026-12-13) The YakumonoHankaku and TsumeGumi mojikumi sets are reproduced by creating matching sets in the document
 - v1.3.1 (2026-12-13) Kerning method (Metrics, Optical, Japanese fixed-width or none) and manual kerning values, proportional metrics, tsume, aki before and after characters, and mojikumi sets are carried over from Illustrator
 - v1.3.0 (2026-12-13) Characters that Illustrator turns into outlines (such as the half-width digits and Latin letters in PDFs exported from Word) are re-read with PDFKit and turned back into text (macOS)

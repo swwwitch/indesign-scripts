@@ -8,7 +8,7 @@ Name=配置した PDF・AI ファイルをオブジェクトに変換
 Name[en]=Convert a Placed PDF or AI File to Objects
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.3.2
+Version=1.4.0
 Release-Date=2026-12-12
 Tags=misc,その他
 X-com.swwwitch-Script-Name=IdConvertPlacedPdfToObjects
@@ -32,13 +32,15 @@ SCRIPTMETA-END
 - AI ファイルにリンク配置された画像は、元のファイルがあり回転・シアー・反転がなければ、PNG にせず元の画像ファイルで配置します
 - 左揃えの本文は1行目の字下げで段落を分け、右端まで届いた行は改行せずにつないで InDesign で折り返します。空白だけのテキストは作りません
 - カーニング（方式と手動の値）・プロポーショナルメトリクス・文字ツメ・文字前後のアキ・文字組みアキ量設定は再現します。約物半角・ツメ組みは同じ組み方の設定をドキュメントに作り、InDesign のドキュメントにないカスタムの設定は「行末約物半角」にします
-- 不透明度・効果（ドロップシャドウなど）・不透明マスク、AI ファイルの複数の塗り・線とブラシ、配置フレームの回転・シアーは再現しません
+- AI ファイルのドロップシャドウは InDesign のドロップシャドウにし、ほかの効果・複数の塗り・線・ブラシはアピアランスを分割してパスで作ります（ぼけた効果は画像）。テキストは分割しません。スレッドテキストはフレームをつないで作ります
+- 不透明度・不透明マスク、見た目が外側に広がらない効果（「角を丸くする」など）、配置フレームの回転・シアーは再現しません
 - Illustrator is required. Re-reading garbled text and turning outlined characters back into text work on macOS only
 - AI files must be saved with Create PDF Compatible File on. They are opened as Illustrator documents and closed without saving
 - Images linked in an AI file are placed from the original image files when the file is found and the image is not rotated, sheared or flipped
 - Left-aligned body text is split into paragraphs at first-line indents, and lines that reach the right edge run on so InDesign rewraps them. Text made only of spaces is not created
 - Kerning (method and manual values), proportional metrics, tsume, aki before and after characters and mojikumi sets are reproduced. For YakumonoHankaku and TsumeGumi, matching sets are created in the document; custom sets not in the InDesign document become the line-end half-width set
-- Opacity, effects, opacity masks, multiple fills and strokes and brushes in AI files, and the rotation or shear of the placed frame are not reproduced
+- Drop shadows in AI files become InDesign drop shadows; other effects, multiple fills and strokes and brushes are expanded and rebuilt as paths (blurred effects become images). Text is not expanded. Threaded text is rebuilt with linked frames
+- Opacity, opacity masks, effects that do not extend the appearance (such as Round Corners) and the rotation or shear of the placed frame are not reproduced
 */
 
 // =========================================
@@ -85,7 +87,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.3.2",
+    "Version": "1.4.0",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-12-12",
     "Name": "配置した PDF・AI ファイルをオブジェクトに変換",
@@ -173,6 +175,10 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         DARKEN: "DARKEN", LIGHTEN: "LIGHTEN", DIFFERENCE: "DIFFERENCE", EXCLUSION: "EXCLUSION",
         HUE: "HUE", SATURATIONBLEND: "SATURATION", COLORBLEND: "COLOR", LUMINOSITY: "LUMINOSITY"
     };
+
+    /* InDesign のドロップシャドウの「サイズ」は、Illustrator の「ぼかし」の2倍で同じぼけ方になる（2026-12-13 実測）
+       InDesign drop shadow size is twice the Illustrator blur for the same softness */
+    var SHADOW_SIZE_PER_BLUR = 2;
 
     /* Illustrator のカーニングの方式 → InDesign（AUTO は「メトリクス」、METRICSROMANONLY は「和文等幅」）/ Kerning methods from Illustrator to InDesign */
     var KERNING_METHOD_NAMES = {
@@ -515,7 +521,9 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             positionCenter: { ja: "位置 : 配置ボックスの大きさがトリミング（AI ファイルはアートボード）と異なるので、中央に合わせました。", en: "Position: the placed box differs from the crop box (the artboard for an AI file), so the content was centered." },
             positionNone: { ja: "位置 : 配置ボックスとトリミング（AI ファイルはアートボード）の差が大きい（{size} pt）ので、補正していません。位置を確かめてください。", en: "Position: the placed box differs from the crop box (the artboard for an AI file) by {size} pt, so no correction was made. Check the position." },
             symbols: { ja: "シンボルを分解して作りました : {count} 個", en: "Symbols broken apart and rebuilt: {count}" },
-            appearance: { ja: "効果・ブラシなど、塗りと線のほかのアピアランスがありそうなオブジェクト : {count} 個（基本の塗りと線だけで作りました）", en: "Objects that seem to have effects, brushes or other appearance: {count} (rebuilt with the basic fill and stroke only)" },
+            shadows: { ja: "ドロップシャドウを InDesign のドロップシャドウにしました : {count} 個", en: "Drop shadows turned into InDesign drop shadows: {count}" },
+            splitAppearance: { ja: "効果・ブラシなどのアピアランスを分割して作りました : {count} 個（ドロップシャドウ以外のぼけた効果は画像になります）", en: "Objects rebuilt by expanding effects, brushes and other appearance: {count} (blurred effects other than drop shadows become images)" },
+            appearance: { ja: "効果・ブラシなどのアピアランスを再現できなかったオブジェクト : {count} 個（基本の塗りと線だけで作りました）", en: "Objects whose effects, brushes or other appearance could not be reproduced: {count} (rebuilt with the basic fill and stroke only)" },
             reread: { ja: "文字化けしたテキストを PDFKit で読み直しました : {count} 個", en: "Garbled text re-read with PDFKit: {count}" },
             restoredGlyphs: { ja: "アウトラインになっていた文字を PDFKit でテキストに戻しました : {count} 文字（パス {paths} 個を削除）", en: "Outlined characters turned back into text with PDFKit: {count} (removed {paths} paths)" },
             rereadFailed: { ja: "読み直せなかったテキスト : {count} 個（文字が化けたままの可能性があります）", en: "Text that could not be re-read: {count} (may still be garbled)" },
@@ -536,8 +544,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             checkPosition: { ja: "文字の位置・改行・行送りが元と同じか", en: "Text position, line breaks and leading match the original" },
             checkFonts: { ja: "見つからないフォントを置き換えたか", en: "Missing fonts have been replaced" },
             checkImages: { ja: "画像にしたもの（パターン・グラデーションなど）の解像度と見た目", en: "Resolution and look of the rasterized objects" },
-            checkEffects: { ja: "不透明度・効果・不透明マスクは再現していないので、元と見比べる", en: "Opacity, effects and opacity masks are not reproduced; compare with the original" },
-            checkAppearance: { ja: "AI ファイルの複数の塗り・線、ブラシは、基本の塗りと線だけになっているので、元と見比べる", en: "Multiple fills and strokes and brushes in an AI file become the basic fill and stroke only; compare with the original" },
+            checkEffects: { ja: "不透明度・不透明マスクと、分割できなかった効果は再現していないので、元と見比べる", en: "Opacity, opacity masks and effects that could not be expanded are not reproduced; compare with the original" },
+            checkAppearance: { ja: "アピアランスを再現できなかったオブジェクトは、基本の塗りと線だけになっているので、元と見比べる", en: "Objects whose appearance could not be reproduced have the basic fill and stroke only; compare with the original" },
             checkPsdLayers: { ja: "PSD のレイヤーの表示（InDesign の配置では初期値の表示になります）", en: "Layer visibility of PSD files (InDesign shows the default layers)" },
             checkColors: { ja: "カラーとスウォッチ", en: "Colors and swatches" },
             checkColorsPng: { ja: "カラーとスウォッチ（PNG に書き出した画像は RGB になっています）", en: "Colors and swatches (images exported as PNG are RGB)" }
@@ -1888,7 +1896,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         var job = eval("(" + jobSource + ")");
         var result = {
             ok: false, error: "", alreadyOpen: false, artboard: [0, 0], contentBounds: null, items: [],
-            counts: { emptyPaths: 0, hidden: 0, imageErrors: 0, skippedLayers: 0, symbols: 0, appearance: 0 }, rasterReasons: {}, imageError: ""
+            counts: { emptyPaths: 0, hidden: 0, imageErrors: 0, skippedLayers: 0, symbols: 0, appearance: 0, shadows: 0, splitAppearance: 0 },
+            rasterReasons: {}, imageError: "", shadowGroups: []
         };
         var isAi = job.sourceKind === "ai";
         var workLayerName = "IdConvertPlacedPdfToObjects work";
@@ -1907,6 +1916,14 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         var artboardLeft = 0;
         var artboardTop = 0;
         var contentBounds = null;
+        var appearanceDoc = null;
+        var appearanceDocPath = "";
+        var splitDepth = 0;
+        var effectGroups = [];
+        var shadowGroupCount = 0;
+        var CR = String.fromCharCode(13);
+        var LF = String.fromCharCode(10);
+        var SHADOW_BLENDS = ["NORMAL", "MULTIPLY", "SCREEN", "OVERLAY", "SOFTLIGHT", "HARDLIGHT", "COLORDODGE", "COLORBURN", "DARKEN", "LIGHTEN", "DIFFERENCE", "EXCLUSION", "HUE", "SATURATIONBLEND", "COLORBLEND", "LUMINOSITY"];
 
         function enumName(value) {
             var text = String(value);
@@ -1959,6 +1976,300 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             if (paint.stroke) allowance += paint.strokeWidth / 2 * (paint.join === "MITERENDJOIN" ? Math.min(Math.max(paint.miter, 1), 4) : 1);
             return visible[0] < geometric[0] - allowance || visible[1] > geometric[1] + allowance ||
                 visible[2] > geometric[2] + allowance || visible[3] < geometric[3] - allowance;
+        }
+        function pushItem(record) {
+            if (effectGroups.length > 0) record.effectGroups = effectGroups.slice();
+            result.items.push(record);
+        }
+        function trimText(text) {
+            var start = 0;
+            var end = text.length;
+            while (start < end && text.charCodeAt(start) <= 32) start++;
+            while (end > start && text.charCodeAt(end - 1) <= 32) end--;
+            return text.substring(start, end);
+        }
+        function endsWith(text, tail) {
+            return text.length >= tail.length && text.substring(text.length - tail.length) === tail;
+        }
+        function getAppearanceDoc() {
+            if (!appearanceDoc) {
+                appearanceDoc = app.documents.add(sourceDoc.documentColorSpace, 100, 100);
+                var styles = appearanceDoc.graphicStyles;
+                for (var i = styles.length - 1; i >= 1; i--) {
+                    try {
+                        styles[i].remove();
+                    } catch (styleError) {}
+                }
+                app.activeDocument = sourceDoc;
+            }
+            return appearanceDoc;
+        }
+        function readAppearanceText(item) {
+            var probeDoc = getAppearanceDoc();
+            var copy = item.duplicate(probeDoc.layers[0], ElementPlacement.PLACEATEND);
+            var text = "";
+            try {
+                if (copy.hidden) copy.hidden = false;
+                var saveOptions = new IllustratorSaveOptions();
+                saveOptions.compressed = false;
+                saveOptions.pdfCompatible = false;
+                saveOptions.embedICCProfile = false;
+                saveOptions.embedLinkedFiles = false;
+                var probeFile = new File(job.outputFolder + "/appearance-probe.ai");
+                probeDoc.saveAs(probeFile, saveOptions);
+                appearanceDocPath = probeFile.fsName;
+                probeFile.encoding = "BINARY";
+                probeFile.open("r");
+                text = probeFile.read();
+                probeFile.close();
+            } finally {
+                copy.remove();
+                app.activeDocument = sourceDoc;
+            }
+            return text;
+        }
+        function findStyleName(text) {
+            var layerStart = text.indexOf("%AI5_BeginLayer");
+            if (layerStart < 0) return "";
+            var position = text.lastIndexOf("%AI5_EndLayer");
+            if (position < layerStart) position = text.length;
+            while (position > layerStart) {
+                var markIndex = text.lastIndexOf(") XW", position);
+                if (markIndex < layerStart) return "";
+                var lineStart = Math.max(text.lastIndexOf(CR, markIndex), text.lastIndexOf(LF, markIndex)) + 1;
+                var line = text.substring(lineStart, markIndex + 4);
+                if (line.indexOf("1 (") === 0) return line.substring(3, line.length - 4);
+                position = lineStart - 1;
+            }
+            return "";
+        }
+        function readStyleLines(text, styleName) {
+            var stylesStart = text.indexOf("%AI9_BeginArtStyles");
+            if (stylesStart < 0) return null;
+            var start = text.indexOf("(" + styleName + ") /Name ,", stylesStart);
+            if (start < 0) return null;
+            var end = text.indexOf("/KnownStyle :", start);
+            var stylesEnd = text.indexOf("%AI9_EndArtStyles", start);
+            if (end < 0 || (stylesEnd >= 0 && stylesEnd < end)) end = stylesEnd;
+            if (end < 0) return null;
+            return text.substring(start, end).split(LF).join(CR).split(CR);
+        }
+        function isStyleColorLine(line) {
+            return endsWith(line, " k") || endsWith(line, " g") || endsWith(line, " Xa");
+        }
+        function readStyleValue(node, line) {
+            var keyStart = line.indexOf(" (");
+            var keyEnd = line.lastIndexOf(")");
+            var typeStart = line.indexOf(" /");
+            if (keyStart < 0 || keyEnd < keyStart || typeStart < 0 || typeStart > keyStart) return;
+            var typeName = line.substring(typeStart + 2, keyStart);
+            if (typeName !== "Real" && typeName !== "Int" && typeName !== "Bool") return;
+            var value = Number(line.substring(0, typeStart));
+            if (!isNaN(value)) node.values[line.substring(keyStart + 2, keyEnd)] = value;
+        }
+        function parseStyleTree(lines) {
+            var root = { name: "", compound: true, visible: true, children: [], values: {}, color: "" };
+            var stack = [root];
+            var lastColor = "";
+            for (var i = 0; i < lines.length; i++) {
+                var line = trimText(lines[i]);
+                if (line === "/CompoundFilter :" || line === "/BasicFilter :") {
+                    var nameLine = i + 1 < lines.length ? lines[i + 1] : "";
+                    var node = {
+                        name: nameLine.substring(nameLine.indexOf("(") + 1, nameLine.indexOf(")")),
+                        compound: line === "/CompoundFilter :", visible: true, children: [], values: {}, color: ""
+                    };
+                    stack[stack.length - 1].children.push(node);
+                    stack.push(node);
+                    lastColor = "";
+                } else if (line === ";" || line === "; /Dict ;") {
+                    if (stack.length > 1) stack.pop();
+                } else if (stack.length > 1) {
+                    var current = stack[stack.length - 1];
+                    if (line === "0 /Visible ,") current.visible = false;
+                    else if (line === "(sclr) ,") current.color = lastColor;
+                    else if (isStyleColorLine(line)) lastColor = line;
+                    else readStyleValue(current, line);
+                }
+            }
+            return root;
+        }
+        function isBasicStack(stackNode) {
+            var fills = 0;
+            var strokes = 0;
+            for (var i = 0; i < stackNode.children.length; i++) {
+                var node = stackNode.children[i];
+                if (!node.visible || node.name === "Conduit Filter") continue;
+                if (node.compound) return false;
+                if (node.name === "Fill Style Filter") fills++;
+                else if (node.name === "Stroke Style Filter") strokes++;
+                else return false;
+            }
+            return fills <= 1 && strokes <= 1;
+        }
+        function analyzeAppearance(item) {
+            var text = readAppearanceText(item);
+            var styleName = findStyleName(text);
+            if (!styleName) return { kind: "unknown" };
+            var lines = readStyleLines(text, styleName);
+            if (!lines) return { kind: "unknown" };
+            var root = parseStyleTree(lines);
+            var chain = root.children.length === 1 ? root.children[0] : null;
+            if (!chain || chain.name !== "Chain Style Filter") return { kind: "other" };
+            var shadowNode = null;
+            var hasOther = false;
+            var lastEffect = null;
+            for (var i = 0; i < chain.children.length; i++) {
+                var node = chain.children[i];
+                if (!node.visible || node.name === "Blend Style Filter") continue;
+                if (node.name === "Stack Style Filter" && isBasicStack(node)) continue;
+                lastEffect = node;
+                if (node.name === "Adobe Drop Shadow" && !node.compound && !shadowNode) shadowNode = node;
+                else hasOther = true;
+            }
+            if (!hasOther) return shadowNode ? { kind: "shadow", node: shadowNode } : { kind: "none" };
+            return { kind: "other", node: (shadowNode && shadowNode === lastEffect) ? shadowNode : null };
+        }
+        function parseStyleColor(line) {
+            var parts = line.split(" ");
+            var values = [];
+            for (var i = 0; i < parts.length - 1; i++) {
+                if (parts[i] !== "") values.push(Number(parts[i]));
+            }
+            var operator = parts[parts.length - 1];
+            if (operator === "k" && values.length === 4) return { space: "CMYK", values: [values[0] * 100, values[1] * 100, values[2] * 100, values[3] * 100] };
+            if (operator === "g" && values.length === 1) return { space: "GRAY", values: [(1 - values[0]) * 100] };
+            if (operator === "Xa" && values.length >= 3) {
+                var rgbStart = values.length - 3;
+                return { space: "RGB", values: [values[rgbStart] * 255, values[rgbStart + 1] * 255, values[rgbStart + 2] * 255] };
+            }
+            return null;
+        }
+        function darkenColor(color, darkness) {
+            if (!color) return null;
+            if (color.space === "CMYK") return { space: "CMYK", values: [color.values[0], color.values[1], color.values[2], Math.min(100, color.values[3] + darkness)] };
+            if (color.space === "GRAY") return { space: "GRAY", values: [Math.min(100, color.values[0] + darkness)] };
+            return null;
+        }
+        function readNumber(values, key, fallback) {
+            return (typeof values[key] === "number" && isFinite(values[key])) ? values[key] : fallback;
+        }
+        function describeShadow(node, baseColor) {
+            var values = node.values;
+            var color = readNumber(values, "csrc", 0) === 1 ? darkenColor(baseColor, readNumber(values, "dark", 100)) : parseStyleColor(node.color);
+            if (!color) return null;
+            return {
+                x: readNumber(values, "horz", 7), y: readNumber(values, "vert", 7), blur: readNumber(values, "blur", 5),
+                opacity: readNumber(values, "opac", 0.75) * 100, blend: SHADOW_BLENDS[readNumber(values, "blnd", 1)] || "MULTIPLY", color: color
+            };
+        }
+        function checkAppearance(item, baseColor) {
+            var analysis = null;
+            try {
+                analysis = analyzeAppearance(item);
+            } catch (analysisError) {
+                analysis = { kind: "unknown" };
+            }
+            if (analysis.kind === "none") return { shadow: null, needsSplit: false, splitShadow: null };
+            var shadow = analysis.node ? describeShadow(analysis.node, baseColor) : null;
+            if (analysis.kind === "shadow" && shadow) return { shadow: shadow, needsSplit: false, splitShadow: null };
+            return { shadow: null, needsSplit: true, splitShadow: analysis.kind === "other" ? shadow : null };
+        }
+        function collectLeafKinds(item, kinds) {
+            if (item.typename === "GroupItem") {
+                for (var i = 0; i < item.pageItems.length; i++) collectLeafKinds(item.pageItems[i], kinds);
+            } else if (item.typename === "CompoundPathItem") {
+                kinds.push("path");
+            } else {
+                kinds.push(item.typename === "RasterItem" || item.typename === "PlacedItem" ? "raster" : (item.typename === "PathItem" ? "path" : "other"));
+            }
+        }
+        function findRasterLeaves(item, rasters) {
+            if (item.typename === "GroupItem") {
+                for (var i = 0; i < item.pageItems.length; i++) findRasterLeaves(item.pageItems[i], rasters);
+            } else if (item.typename === "RasterItem" || item.typename === "PlacedItem") {
+                rasters.push(item);
+            }
+        }
+        function isVectorFrontRasterBack(item) {
+            var kinds = [];
+            collectLeafKinds(item, kinds);
+            var seenRaster = false;
+            var vectorCount = 0;
+            for (var i = 0; i < kinds.length; i++) {
+                if (kinds[i] === "other") return false;
+                if (kinds[i] === "raster") seenRaster = true;
+                else if (seenRaster) return false;
+                else vectorCount++;
+            }
+            return vectorCount > 0;
+        }
+        function hasTextInside(item) {
+            if (item.typename === "TextFrame") return true;
+            if (item.typename !== "GroupItem") return false;
+            for (var i = 0; i < item.pageItems.length; i++) {
+                if (hasTextInside(item.pageItems[i])) return true;
+            }
+            return false;
+        }
+        function splitAppearance(item, clipMask, inheritedBlend, shadow) {
+            if (!workLayer || splitDepth > 0 || hasTextInside(item)) return false;
+            app.activeDocument = sourceDoc;
+            var copy = item.duplicate(workLayer, ElementPlacement.PLACEATEND);
+            copy.hidden = false;
+            copy.locked = false;
+            sourceDoc.selection = null;
+            copy.selected = true;
+            app.redraw();
+            app.executeMenuCommand("expandStyle");
+            var selected = sourceDoc.selection;
+            var expanded = [];
+            for (var i = 0; i < selected.length; i++) expanded.push(selected[i]);
+            sourceDoc.selection = null;
+            if (expanded.length !== 1 || !isVectorFrontRasterBack(expanded[0])) {
+                for (var r = 0; r < expanded.length; r++) {
+                    try {
+                        expanded[r].remove();
+                    } catch (removeError) {}
+                }
+                try {
+                    copy.remove();
+                } catch (copyError) {}
+                return false;
+            }
+            var rasters = [];
+            findRasterLeaves(expanded[0], rasters);
+            var nativeShadow = shadow && rasters.length === 1;
+            if (nativeShadow) {
+                rasters[0].remove();
+                shadowGroupCount++;
+                result.shadowGroups.push({ id: shadowGroupCount, shadow: shadow });
+                result.counts.shadows++;
+                effectGroups.push(shadowGroupCount);
+            }
+            splitDepth++;
+            try {
+                processItem(expanded[0], clipMask, inheritedBlend);
+            } finally {
+                splitDepth--;
+                if (nativeShadow) effectGroups.pop();
+                expanded[0].remove();
+            }
+            return true;
+        }
+        function hasGroupEffect(group) {
+            var children = group.pageItems;
+            var childArea = null;
+            for (var i = 0; i < children.length; i++) {
+                if (children[i].hidden) continue;
+                var childBounds = children[i].visibleBounds;
+                childArea = childArea ? [Math.min(childArea[0], childBounds[0]), Math.max(childArea[1], childBounds[1]), Math.max(childArea[2], childBounds[2]), Math.min(childArea[3], childBounds[3])] : childBounds;
+            }
+            if (!childArea) return false;
+            var visible = group.visibleBounds;
+            var allowance = 1;
+            return visible[0] < childArea[0] - allowance || visible[1] > childArea[1] + allowance ||
+                visible[2] > childArea[2] + allowance || visible[3] < childArea[3] - allowance;
         }
         function processSymbol(item, clipMask, inheritedBlend) {
             if (!workLayer) {
@@ -2153,7 +2464,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 return;
             }
             if (reason) result.rasterReasons[reason] = (result.rasterReasons[reason] || 0) + 1;
-            result.items.push(record);
+            pushItem(record);
         }
         function findLinkedFile(item) {
             var linkedFile = null;
@@ -2190,7 +2501,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 addImage(item, clipMask, "", inheritedBlend, "transformed");
                 return;
             }
-            result.items.push({
+            pushItem({
                 type: "image", order: nextOrder(), file: linkedFile.fsName, original: true, extension: extension,
                 bounds: toLocalBounds(item.geometricBounds), clip: clipMask, reason: "", pngReason: "", blend: readBlend(item, inheritedBlend)
             });
@@ -2208,12 +2519,31 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             }
             var evenOdd = false;
             try { evenOdd = subpaths.length > 1 && paintSource.evenodd === true; } catch (evenOddError) { evenOdd = false; }
-            if (isAi) {
+            var shadow = null;
+            var hasExtra = false;
+            if (isAi && splitDepth === 0) {
                 try {
-                    if (hasExtraAppearance(item, paint)) result.counts.appearance++;
-                } catch (appearanceError) {}
+                    hasExtra = hasExtraAppearance(item, paint);
+                } catch (appearanceError) {
+                    hasExtra = false;
+                }
             }
-            result.items.push({ type: "path", order: nextOrder(), subpaths: subpaths, evenOdd: evenOdd, paint: paint, clip: clipMask });
+            if (hasExtra) {
+                var appearance = checkAppearance(item, paint.fill || paint.stroke);
+                if (appearance.shadow) {
+                    shadow = appearance.shadow;
+                    result.counts.shadows++;
+                } else if (appearance.needsSplit) {
+                    if (splitAppearance(item, clipMask, inheritedBlend, appearance.splitShadow)) {
+                        result.counts.splitAppearance++;
+                        return;
+                    }
+                    result.counts.appearance++;
+                }
+            }
+            var record = { type: "path", order: nextOrder(), subpaths: subpaths, evenOdd: evenOdd, paint: paint, clip: clipMask };
+            if (shadow) record.shadow = shadow;
+            pushItem(record);
         }
         function readOptionalAttribute(attributes, propertyName) {
             var value = null;
@@ -2257,12 +2587,61 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 fill: describeColor(attributes.fillColor), stroke: describeColor(attributes.strokeColor), strokeWeight: attributes.strokeWeight
             };
         }
+        function hasTextEffect(frame) {
+            var geometric = frame.geometricBounds;
+            var visible = frame.visibleBounds;
+            var allowance = 1;
+            return visible[0] < geometric[0] - allowance || visible[1] > geometric[1] + allowance ||
+                visible[2] > geometric[2] + allowance || visible[3] < geometric[3] - allowance;
+        }
+        function readAreaBounds(frame) {
+            var areaShapeBounds = null;
+            try {
+                areaShapeBounds = frame.textPath.geometricBounds;
+            } catch (areaBoundsError) {
+                areaShapeBounds = null;
+            }
+            return toLocalBounds(areaShapeBounds || frame.geometricBounds);
+        }
+        function readThreadFrames(frame) {
+            var frameCount = 1;
+            try {
+                frameCount = frame.story.textFrames.length;
+            } catch (storyError) {
+                frameCount = 1;
+            }
+            if (frameCount < 2) return null;
+            var previous = null;
+            try {
+                previous = frame.previousFrame;
+            } catch (previousError) {
+                previous = null;
+            }
+            if (previous) return [];
+            var frames = [frame];
+            var current = frame;
+            while (frames.length < frameCount) {
+                var following = null;
+                try {
+                    following = current.nextFrame;
+                } catch (nextError) {
+                    following = null;
+                }
+                if (!following) break;
+                frames.push(following);
+                current = following;
+            }
+            return frames;
+        }
         function addText(frame, inheritedBlend) {
             var kindName = enumName(frame.kind);
             if (kindName === "PATHTEXT") {
                 addImage(frame, null, "pathText", inheritedBlend);
                 return;
             }
+            var threadFrames = readThreadFrames(frame);
+            if (threadFrames && threadFrames.length === 0) return;
+            var textSource = threadFrames ? frame.story : frame;
             var matrix = frame.matrix;
             var record = {
                 type: "text", order: nextOrder(), kind: kindName, vertical: enumName(frame.orientation) === "VERTICAL",
@@ -2273,17 +2652,13 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             record.blend = enumName(frame.blendingMode);
             if (record.blend === "NORMAL" && inheritedBlend) record.blend = inheritedBlend;
             if (kindName === "POINTTEXT") record.anchor = toLocalPoint(frame.anchor);
-            else {
-                var areaShapeBounds = null;
-                try {
-                    areaShapeBounds = frame.textPath.geometricBounds;
-                } catch (areaBoundsError) {
-                    areaShapeBounds = null;
-                }
-                record.areaBounds = toLocalBounds(areaShapeBounds || frame.geometricBounds);
+            else record.areaBounds = readAreaBounds(frame);
+            if (threadFrames) {
+                record.chainBounds = [];
+                for (var t = 0; t < threadFrames.length; t++) record.chainBounds.push(readAreaBounds(threadFrames[t]));
             }
-            var wholeFormat = readCharacterFormat(frame.textRange);
-            var characters = frame.textRange.characters;
+            var wholeFormat = readCharacterFormat(textSource.textRange);
+            var characters = textSource.textRange.characters;
             var lastRun = null;
             for (var i = 0; i < characters.length; i++) {
                 var character = characters[i];
@@ -2314,7 +2689,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 if (run.kerns.length > 0) flatRun.kerns = run.kerns;
                 record.runs[r] = flatRun;
             }
-            var paragraphs = frame.paragraphs;
+            var paragraphs = textSource.paragraphs;
             for (var p = 0; p < paragraphs.length; p++) {
                 var paragraphAttributes = paragraphs[p].paragraphAttributes;
                 record.paragraphs.push({
@@ -2325,7 +2700,19 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                     mojikumi: readMojikumi(paragraphAttributes)
                 });
             }
-            if (record.runs.length > 0) result.items.push(record);
+            if (record.runs.length === 0) return;
+            if (isAi && splitDepth === 0 && hasTextEffect(frame)) {
+                var firstFill = null;
+                for (var f = 0; f < record.runs.length && !firstFill; f++) firstFill = record.runs[f].fill;
+                var appearance = checkAppearance(frame, firstFill);
+                var textShadow = appearance.shadow || appearance.splitShadow;
+                if (textShadow) {
+                    record.shadow = textShadow;
+                    result.counts.shadows++;
+                }
+                if (appearance.needsSplit) result.counts.appearance++;
+            }
+            pushItem(record);
         }
         function processGroup(group, clipMask, inheritedBlend) {
             var groupBlend = enumName(group.blendingMode);
@@ -2353,7 +2740,40 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             }
             var kind = item.typename;
             if (kind === "GroupItem") {
-                processGroup(item, clipMask, inheritedBlend);
+                var groupShadow = null;
+                var hasEffect = false;
+                if (isAi && splitDepth === 0) {
+                    try {
+                        hasEffect = hasGroupEffect(item);
+                    } catch (groupEffectError) {
+                        hasEffect = false;
+                    }
+                }
+                if (hasEffect) {
+                    var appearance = checkAppearance(item, null);
+                    if (appearance.shadow) {
+                        groupShadow = appearance.shadow;
+                    } else if (appearance.needsSplit) {
+                        if (splitAppearance(item, clipMask, inheritedBlend, appearance.splitShadow)) {
+                            result.counts.splitAppearance++;
+                            return;
+                        }
+                        result.counts.appearance++;
+                    }
+                }
+                if (!groupShadow) {
+                    processGroup(item, clipMask, inheritedBlend);
+                    return;
+                }
+                shadowGroupCount++;
+                result.shadowGroups.push({ id: shadowGroupCount, shadow: groupShadow });
+                result.counts.shadows++;
+                effectGroups.push(shadowGroupCount);
+                try {
+                    processGroup(item, clipMask, inheritedBlend);
+                } finally {
+                    effectGroups.pop();
+                }
             } else if (kind === "PathItem") {
                 if (item.clipping || item.guides) return;
                 addPath(item, [readSubpath(item)], item, clipMask, inheritedBlend);
@@ -2453,6 +2873,28 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         } catch (closeCaptureError) {
             result.error = result.error || String(closeCaptureError);
         }
+        if (appearanceDoc) {
+            try {
+                var appearanceClosed = false;
+                for (var a = app.documents.length - 1; a >= 0 && appearanceDocPath; a--) {
+                    var probePath = "";
+                    try {
+                        probePath = app.documents[a].fullName.fsName;
+                    } catch (probePathError) {
+                        probePath = "";
+                    }
+                    if (probePath === appearanceDocPath) {
+                        app.documents[a].close(SaveOptions.DONOTSAVECHANGES);
+                        appearanceClosed = true;
+                        break;
+                    }
+                }
+                if (!appearanceClosed) appearanceDoc.close(SaveOptions.DONOTSAVECHANGES);
+                if (appearanceDocPath) new File(appearanceDocPath).remove();
+            } catch (closeAppearanceError) {
+                result.error = result.error || String(closeAppearanceError);
+            }
+        }
         if (sourcePath) {
             for (var c = app.documents.length - 1; c >= 0; c--) {
                 var openDoc = app.documents[c];
@@ -2498,6 +2940,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         report.counts.skippedLayers += extraction.counts.skippedLayers || 0;
         report.counts.symbols += extraction.counts.symbols || 0;
         report.counts.appearance += extraction.counts.appearance || 0;
+        report.counts.shadows += extraction.counts.shadows || 0;
+        report.counts.splitAppearance += extraction.counts.splitAppearance || 0;
         report.rasterReasons = extraction.rasterReasons;
         if (extraction.counts.imageErrors > 0) {
             report.counts.errors += extraction.counts.imageErrors;
@@ -2573,6 +3017,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             var record = textRecords[i];
             record.fragment = null;
             if (record.kind !== "POINTTEXT" || record.vertical || Math.abs(record.angle) > 0.05) continue;
+            /* ドロップシャドウのあるもの・シャドウのあるグループの中のものは、ほかとつながない / Keep text with a shadow, or inside a shadowed group, on its own */
+            if (record.shadow || record.effectGroups) continue;
             if (joinRunTexts(record.runs).search(/[\r\n\u0003]/) >= 0) continue;
             var fragment = {
                 record: record,
@@ -3400,6 +3846,9 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             anchor: record.anchor,
             bounds: record.bounds,
             areaBounds: record.areaBounds,
+            chainBounds: record.chainBounds || null,
+            shadow: record.shadow || null,
+            effectGroups: record.effectGroups || null,
             blend: record.blend,
             align: null,
             lineBaselines: null
@@ -3991,13 +4440,19 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 if (i % 5 === 0) progress.update(getLabel("progress.rebuilding", { current: i + 1, total: tasks.length }), i / tasks.length);
                 try {
                     var createdItem = buildTask(tasks[i], context);
-                    if (createdItem) context.created.push(createdItem);
+                    /* スレッドテキストは、つないだフレームの配列が返る / Threaded text returns the array of linked frames */
+                    var createdItems = createdItem instanceof Array ? createdItem : (createdItem ? [createdItem] : []);
+                    for (var c = 0; c < createdItems.length; c++) {
+                        context.created.push(createdItems[c]);
+                        context.createdGroups.push(tasks[i].effectGroups || []);
+                    }
                 } catch (buildError) {
                     report.counts.errors++;
                     if (!report.firstError) report.firstError = String(buildError) + (buildError.line ? " (line " + buildError.line + ")" : "");
                 }
             }
             progress.update(getLabel("progress.finishing"), 1);
+            applyShadowGroups(buildPlan.extraction.shadowGroups, context);
             context.fontResolver.save();
             finishCreatedItems(context, target, options, report);
         } finally {
@@ -4081,7 +4536,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             swatchCache: {},
             spotToProcess: {},
             fontResolver: createFontResolver(report),
-            created: []
+            created: [],
+            createdGroups: []
         };
     }
 
@@ -4336,7 +4792,61 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         resetItemStyle(polygon, context);
         setPolygonPaths(polygon, task.subpaths, context.mapping, task.evenOdd);
         applyPaint(polygon, task.paint, context);
+        if (task.shadow) applyDropShadow(polygon, task.shadow, context);
         return maskFrame || polygon;
+    }
+
+    /**
+     * Illustrator のドロップシャドウを、InDesign のドロップシャドウにする
+     * @param {PageItem} pageItem - オブジェクト
+     * @param {Object} shadow - { x, y, blur（pt）, opacity（%）, blend, color }
+     * @param {Object} context - 再構築の文脈
+     * @returns {void}
+     */
+    function applyDropShadow(pageItem, shadow, context) {
+        var mapping = context.mapping;
+        var settings = pageItem.transparencySettings.dropShadowSettings;
+        settings.mode = ShadowMode.DROP;
+        settings.useGlobalLight = false;
+        settings.xOffset = shadow.x * mapping.scaleX;
+        settings.yOffset = shadow.y * mapping.scaleY;
+        settings.size = shadow.blur * SHADOW_SIZE_PER_BLUR * (mapping.scaleX + mapping.scaleY) / 2;
+        settings.spread = 0;
+        settings.noise = 0;
+        settings.opacity = Math.max(0, Math.min(100, shadow.opacity));
+        var blendName = BLEND_MODE_NAMES[shadow.blend];
+        settings.blendMode = (blendName && BlendMode[blendName]) ? BlendMode[blendName] : BlendMode.MULTIPLY;
+        settings.effectColor = getColorSwatch(shadow.color, context).swatch;
+    }
+
+    /**
+     * ドロップシャドウのある Illustrator のグループを、InDesign でもグループにしてシャドウを当てる（内側のグループから）
+     * @param {Array} shadowGroups - [{ id, shadow }, …]（外側のグループほど前）
+     * @param {Object} context - 再構築の文脈
+     * @returns {void}
+     */
+    function applyShadowGroups(shadowGroups, context) {
+        if (!shadowGroups) return;
+        for (var g = shadowGroups.length - 1; g >= 0; g--) {
+            var groupId = shadowGroups[g].id;
+            var members = [];
+            for (var i = 0; i < context.created.length; i++) {
+                if (isInList(context.createdGroups[i], groupId)) members.push(i);
+            }
+            if (members.length === 0) continue;
+            var target = context.created[members[0]];
+            if (members.length > 1) {
+                var items = [];
+                for (var m = 0; m < members.length; m++) items.push(context.created[members[m]]);
+                target = context.spread.groups.add(items, context.layer);
+                context.created[members[0]] = target;
+                for (var r = members.length - 1; r >= 1; r--) {
+                    context.created.splice(members[r], 1);
+                    context.createdGroups.splice(members[r], 1);
+                }
+            }
+            applyDropShadow(target, shadowGroups[g].shadow, context);
+        }
     }
 
     /**
@@ -4641,6 +5151,21 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         framePreferences.ignoreWrap = true;
         frame.geometricBounds = getInitialTextBounds(task, mapping);
         if (task.vertical) frame.parentStory.storyPreferences.storyOrientation = StoryHorizontalOrVertical.VERTICAL;
+        var frames = [frame];
+        if (task.chainBounds) {
+            /* Illustrator のスレッドテキストは、フレームをつないでから流し込む / Link the frames of threaded text before filling */
+            for (var c = 1; c < task.chainBounds.length; c++) {
+                var linkedFrame = context.spread.textFrames.add(context.layer);
+                resetItemStyle(linkedFrame, context);
+                linkedFrame.textFramePreferences.properties = {
+                    insetSpacing: [0, 0, 0, 0], firstBaselineOffset: FirstBaseline.ASCENT_OFFSET, autoSizingType: AutoSizingTypeEnum.OFF,
+                    verticalJustification: VerticalJustification.TOP_ALIGN, ignoreWrap: true
+                };
+                linkedFrame.geometricBounds = mapBounds(mapping, task.chainBounds[c]);
+                frames[frames.length - 1].nextTextFrame = linkedFrame;
+                frames.push(linkedFrame);
+            }
+        }
 
         fillTextFrame(frame, task, context);
         var isRotated = Math.abs(task.angle) > 0.05 && task.anchor;
@@ -4649,9 +5174,12 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             if (isRotated) rotateAroundAnchor(frame, task, mapping);
             else if (!task.vertical) alignFirstLine(frame, task, mapping);
         }
-        if (frame.overflows) context.report.counts.overflow++;
-        applyBlendMode(frame, task.blend);
-        return frame;
+        if (frames[frames.length - 1].overflows) context.report.counts.overflow++;
+        for (var f = 0; f < frames.length; f++) {
+            applyBlendMode(frames[f], task.blend);
+            if (task.shadow) applyDropShadow(frames[f], task.shadow, context);
+        }
+        return frames.length > 1 ? frames : frame;
     }
 
     /**
@@ -5461,7 +5989,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             pageNumber: target.pageNumber,
             counts: {
                 paths: 0, images: 0, texts: 0, rasterized: 0, originalImages: 0, psdImages: 0, pngImages: 0, emptyPaths: 0, fillNoneTexts: 0, blankTexts: 0, hidden: 0,
-                skippedLayers: 0, symbols: 0, appearance: 0,
+                skippedLayers: 0, symbols: 0, appearance: 0, shadows: 0, splitAppearance: 0,
                 overflow: 0, errors: 0, textSources: 0, textResults: 0,
                 reread: 0, rereadFailed: 0, garbledOnWindows: 0, kangxi: 0, restoredGlyphs: 0, glyphPaths: 0
             },
@@ -5529,6 +6057,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         else if (report.positionMode === "none") lines.push("- " + getLabel("report.positionNone", { size: report.positionOffset }));
         else lines.push("- " + getLabel(isAi ? "report.positionExactAi" : "report.positionExact"));
         if (counts.symbols > 0) lines.push("- " + getLabel("report.symbols", { count: counts.symbols }));
+        if (counts.shadows > 0) lines.push("- " + getLabel("report.shadows", { count: counts.shadows }));
+        if (counts.splitAppearance > 0) lines.push("- " + getLabel("report.splitAppearance", { count: counts.splitAppearance }));
         if (counts.appearance > 0) lines.push("- " + getLabel("report.appearance", { count: counts.appearance }));
         if (counts.reread > 0) lines.push("- " + getLabel("report.reread", { count: counts.reread }));
         if (counts.restoredGlyphs > 0) lines.push("- " + getLabel("report.restoredGlyphs", { count: counts.restoredGlyphs, paths: counts.glyphPaths }));
@@ -5554,7 +6084,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         if (report.missingFonts.length > 0) lines.push("□ " + getLabel("report.checkFonts"));
         if (counts.rasterized > 0) lines.push("□ " + getLabel("report.checkImages"));
         lines.push("□ " + getLabel("report.checkEffects"));
-        if (isAi) lines.push("□ " + getLabel("report.checkAppearance"));
+        if (counts.appearance > 0) lines.push("□ " + getLabel("report.checkAppearance"));
         if (counts.psdImages > 0) lines.push("□ " + getLabel("report.checkPsdLayers"));
         lines.push("□ " + getLabel(counts.images > counts.originalImages ? "report.checkColorsPng" : "report.checkColors"));
         return lines.join("\n");
