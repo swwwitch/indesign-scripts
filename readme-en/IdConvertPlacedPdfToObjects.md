@@ -16,6 +16,10 @@ Reads one page of a linked PDF, or one artboard of a linked AI (Illustrator) fil
   - Linear and radial gradients are rebuilt as gradient swatches
   - Fills that cannot be rebuilt, such as patterns and freeform gradients, are placed as images
   - Rounded rectangles (horizontal and vertical sides with circular-arc corners) become InDesign rectangles with rounded corner options. This includes corners with different radii, a mix of rounded and square corners, and clipping mask shapes
+- **RGB to CMYK**: RGB colors of paths, text, gradients and drop shadows become CMYK swatches
+  - Converted with InDesign's color settings (the document profiles), with values rounded to 5% steps
+  - Black (R=0 G=0 B=0), the RGB look of K100 (R=35 G=24 B=21, #231815) and colors that convert to near black become K100
+  - Colors over the total ink limit are brought within it by replacing the gray part of CMY with K
 - **Images**: images in the placed file are exported as PNG files and placed as links, with their clipping mask shapes
   - Images linked in an AI file (JPEG, TIFF, PSD, PNG, GIF, BMP and so on) are not exported; the original image files are placed as links, with the same position and size as in Illustrator
   - Embedded images, missing links, rotated, sheared or flipped images, and placed PDF, AI, EPS, SVG and similar files become PNG files. The result shows how many, by reason
@@ -71,6 +75,9 @@ Reads one page of a linked PDF, or one artboard of a linked AI (Illustrator) fil
 - **Fills**
   - Gradients: Keep (default) or Rasterize. Keep rebuilds linear and radial gradients with gradient swatches
   - Image resolution: 150, 300 (default) or 600 ppi, for rasterized objects and for the images exported from the placed file
+- **Color**
+  - Convert RGB to CMYK (on by default): when off, the swatches are created in RGB
+  - Total ink limit: 250 (default), 300 or 350%. Used only when Convert RGB to CMYK is on
 - **Original Placement**
   - Hide (default), Keep or Delete. Hide moves the frame to the hidden layer "元データ_PdfToIndd"
   - Group the converted objects (on by default)
@@ -104,6 +111,8 @@ Reads one page of a linked PDF, or one artboard of a linked AI (Illustrator) fil
 - Only images whose original file is found and that are not rotated, sheared or flipped are placed from the original file.
 - When a PSD is placed from the original file, InDesign shows its default layers. Layer visibility can differ from the placement in Illustrator, so compare with the original.
 - Images exported as PNG and rasterized objects become RGB. They are saved in the `IdConvertPlacedPdfToObjects` folder in `Folder.userData` (~/Library/Application Support on Mac), in a separate folder for each run.
+- Only the RGB colors this script creates are converted to CMYK. RGB swatches already in the document, CMYK colors in the placed file and Lab colors are not changed.
+- When a PDF mixes RGB and CMYK, Illustrator converts the RGB colors to CMYK on opening. The script cannot tell which colors were RGB, so the 5% steps and the ink limit are not applied; only four-color near blacks (with fractional values) and the converted #231815 become K100. The latter is recognized only when Illustrator and InDesign use the same color settings.
 - Spot colors are used only when a swatch with the same name exists in the document. Otherwise they become process colors.
 - Font name matches are saved to `font-map.txt` in the same folder and reused next time.
 
@@ -112,13 +121,14 @@ Reads one page of a linked PDF, or one artboard of a linked AI (Illustrator) fil
 | Item | Details |
 | --- | --- |
 | File | `jsx/misc/IdConvertPlacedPdfToObjects.jsx` |
-| Version | v1.5.0 |
+| Version | v1.6.0 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-12 |
-| Last updated | 2026-12-13 |
+| Last updated | 2026-12-16 |
 
 ### Update History
 
+- v1.6.0 (2026-12-16) RGB colors are converted to CMYK swatches (5% steps, black as K100, total ink limit chosen from 250, 300 or 350%). Turn off Convert RGB to CMYK to keep RGB
 - v1.5.0 (2026-12-13) Rounded rectangles are rebuilt as InDesign rectangles with corner options. The Round Corners effect becomes corner options. Effects that do not extend the appearance and multiple fills and strokes are found too
 - v1.4.0 (2026-12-13) Drop shadows in AI files become InDesign drop shadows, and other effects and brushes are expanded and rebuilt as paths. Threaded text is rebuilt with its frames linked
 - v1.3.2 (2026-12-13) The YakumonoHankaku and TsumeGumi mojikumi sets are reproduced by creating matching sets in the document

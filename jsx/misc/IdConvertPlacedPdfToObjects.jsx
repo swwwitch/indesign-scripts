@@ -8,11 +8,11 @@ Name=配置した PDF・AI ファイルをオブジェクトに変換
 Name[en]=Convert a Placed PDF or AI File to Objects
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.5.0
+Version=1.6.0
 Release-Date=2026-12-12
 Tags=misc,その他
 X-com.swwwitch-Script-Name=IdConvertPlacedPdfToObjects
-X-com.swwwitch-Updated=2026-12-13
+X-com.swwwitch-Updated=2026-12-16
 X-com.swwwitch-README-JA=https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdConvertPlacedPdfToObjects.md
 X-com.swwwitch-README-EN=https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdConvertPlacedPdfToObjects.md
 X-com.swwwitch-Source-URL=https://github.com/swwwitch/indesign-scripts/blob/main/jsx/misc/IdConvertPlacedPdfToObjects.jsx
@@ -34,6 +34,7 @@ SCRIPTMETA-END
 - カーニング（方式と手動の値）・プロポーショナルメトリクス・文字ツメ・文字前後のアキ・文字組みアキ量設定は再現します。約物半角・ツメ組みは同じ組み方の設定をドキュメントに作り、InDesign のドキュメントにないカスタムの設定は「行末約物半角」にします
 - AI ファイルのドロップシャドウは InDesign のドロップシャドウにし、ほかの効果・複数の塗り・線・ブラシはアピアランスを分割してパスで作ります（ぼけた効果は画像）。テキストは分割しません。スレッドテキストはフレームをつないで作ります
 - 角丸長方形は長方形にして角オプションで丸め、「角を丸くする」効果は角オプションにします（曲線を含むパスとグループは分割）
+- RGB のカラーは CMYK のスウォッチにします（オフにもできます）。InDesign のカラー設定で変換し、5% 刻みにして総インク量を上限に収めます。もとからある RGB のスウォッチと画像は変えません
 - 不透明度・不透明マスク、配置フレームの回転・シアーは再現しません
 - Illustrator is required. Re-reading garbled text and turning outlined characters back into text work on macOS only
 - AI files must be saved with Create PDF Compatible File on. They are opened as Illustrator documents; a copy for reading effects is saved in the working folder and deleted after closing (the original file is not changed)
@@ -42,6 +43,7 @@ SCRIPTMETA-END
 - Kerning (method and manual values), proportional metrics, tsume, aki before and after characters and mojikumi sets are reproduced. For YakumonoHankaku and TsumeGumi, matching sets are created in the document; custom sets not in the InDesign document become the line-end half-width set
 - Drop shadows in AI files become InDesign drop shadows; other effects, multiple fills and strokes and brushes are expanded and rebuilt as paths (blurred effects become images). Text is not expanded. Threaded text is rebuilt with linked frames
 - Rounded rectangles become rectangles with corner options, and the Round Corners effect becomes corner options (paths with curves and groups are expanded)
+- RGB colors become CMYK swatches (can be turned off), converted with InDesign's color settings, rounded to 5% steps and kept within the total ink limit. Existing RGB swatches and images are not changed
 - Opacity, opacity masks and the rotation or shear of the placed frame are not reproduced
 */
 
@@ -89,12 +91,12 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.5.0",
+    "Version": "1.6.0",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-12-12",
     "Name": "配置した PDF・AI ファイルをオブジェクトに変換",
     "X-com.swwwitch-Script-Name": "IdConvertPlacedPdfToObjects",
-    "X-com.swwwitch-Updated": "2026-12-13",
+    "X-com.swwwitch-Updated": "2026-12-16",
     "X-com.swwwitch-README-JA": "https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdConvertPlacedPdfToObjects.md",
     "X-com.swwwitch-README-EN": "https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdConvertPlacedPdfToObjects.md",
     "X-com.swwwitch-Source-URL": "https://github.com/swwwitch/indesign-scripts/blob/main/jsx/misc/IdConvertPlacedPdfToObjects.jsx"
@@ -138,11 +140,19 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         insertSpaces: true,        /* アキをスペースで再現 / keep gaps as spaces */
         rasterizeGradients: false, /* 線形・円形グラデーションも画像にする / also rasterize linear and radial gradients */
         resolution: 300,           /* ppi（RESOLUTION_CHOICES のどれか / one of RESOLUTION_CHOICES） */
+        convertRgbToCmyk: true,    /* RGB のカラーを CMYK のスウォッチにする / turn RGB colors into CMYK swatches */
+        inkLimit: 250,             /* 総インク量の上限（%。INK_LIMIT_CHOICES のどれか / one of INK_LIMIT_CHOICES） */
         originalFrame: "hide",     /* "hide" / "keep" / "remove" */
         groupResult: true          /* 変換したものをグループ化 / group the converted objects */
     };
 
     var RESOLUTION_CHOICES = [150, 300, 600]; /* 画像の解像度の選択肢（ppi）/ resolution choices */
+    var INK_LIMIT_CHOICES = [250, 300, 350]; /* 総インク量の上限の選択肢（%）/ total ink limit choices */
+    var CMYK_STEP = 5;                       /* RGB から変換した CMYK の値の刻み（%）/ step of the CMYK values converted from RGB */
+    var K100_RGB_COLORS = [[0, 0, 0], [35, 24, 21]]; /* K100 にする RGB（黒と、K100 を RGB にしたときの #231815）/ RGB colors that become K100: black and #231815, the RGB look of K100 */
+    var NEAR_BLACK_MIN = 70;                 /* CMYK の4つともこの値以上なら、ほぼ黒とみなす（%）/ all four inks at or above this are near black */
+    var K100_MATCH_TOLERANCE = 0.2;          /* K100_RGB_COLORS を変換した値と同じとみなす差（%）/ tolerance when matching converted K100_RGB_COLORS */
+    var NEAR_BLACK_MAX_SPREAD = 12;          /* ほぼ黒とみなす、CMY の差の上限（%）/ max CMY spread of a near black */
     var HORIZONTAL_GAP = 2;                  /* 同じ行でつなぐ間隔（文字サイズの倍数）/ joining gap on a line (× font size) */
     var VERTICAL_GAP = 1.5;                  /* 段落にまとめる行の間隔（行送りの倍数）/ joining gap between lines (× leading) */
     var MAX_FIRST_LINE_INDENT = 3;           /* 段落の1行目の字下げとみなす幅の上限（文字サイズの倍数）/ max first-line indent (× font size) */
@@ -403,20 +413,24 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         fieldLabel: {
             target: { ja: "対象", en: "Target" },
             gradients: { ja: "グラデーション", en: "Gradients" },
-            resolution: { ja: "画像の解像度", en: "Image resolution" }
+            resolution: { ja: "画像の解像度", en: "Image resolution" },
+            inkLimit: { ja: "総インク量の上限", en: "Total ink limit" }
         },
         text: {
             targetValue: { ja: "{name}（{page} ページ）", en: "{name} (page {page})" },
             targetValueAi: { ja: "{name}（アートボード {page}）", en: "{name} (artboard {page})" },
-            ppi: { ja: "ppi", en: "ppi" }
+            ppi: { ja: "ppi", en: "ppi" },
+            percent: { ja: "%", en: "%" }
         },
         panel: {
             text: { ja: "テキスト", en: "Text" },
             fills: { ja: "塗り", en: "Fills" },
+            color: { ja: "カラー", en: "Color" },
             originalPlacement: { ja: "元の配置", en: "Original Placement" }
         },
         checkbox: {
             insertSpaces: { ja: "アキをスペースで再現", en: "Keep gaps as spaces" },
+            convertRgbToCmyk: { ja: "RGB を CMYK に変換", en: "Convert RGB to CMYK" },
             groupResult: { ja: "変換したものをグループ化", en: "Group the converted objects" }
         },
         radio: {
@@ -443,6 +457,11 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 en: "Also rasterizes linear and radial gradients. Patterns, freeform gradients and the like are always rasterized"
             },
             resolution: { ja: "画像にするものと、配置したファイルの中の画像を書き出す解像度", en: "Resolution for rasterized objects and for the images exported from the placed file" },
+            convertRgbToCmyk: {
+                ja: "RGB のカラーを、InDesign のカラー設定で CMYK のスウォッチにします。値は {step}% 刻みにし、黒は K100 にします。ドキュメントにもとからあるスウォッチと画像は変えません",
+                en: "Turns RGB colors into CMYK swatches with InDesign's color settings. Values are rounded to {step}% steps and black becomes K100. Existing swatches and images are not changed"
+            },
+            inkLimit: { ja: "CMYK の合計がこの値を超える色は、CMY のグレー成分を K に置き換えて、上限に収めます", en: "Colors whose CMYK total exceeds this value are brought within it by replacing the gray part of CMY with K" },
             hideOriginal: { ja: "「{name}」レイヤー（なければ作ります）に移して隠します", en: "Moves the frame to the hidden layer \"{name}\" (created when missing)" },
             keepOriginal: { ja: "元の配置をそのまま残します", en: "Leaves the original placement as it is" },
             removeOriginal: { ja: "元の配置を削除します", en: "Deletes the original placement" }
@@ -550,6 +569,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 en: "Mojikumi sets created to match Illustrator: {names}"
             },
             spotToProcess: { ja: "ドキュメントにないスポットカラーをプロセスカラーにしました : {names}", en: "Spot colors not in the document became process colors: {names}" },
+            rgbToCmyk: { ja: "RGB のカラーを CMYK にしました : {count} 色（総インク量の上限 {limit}%）", en: "RGB colors converted to CMYK: {count} (total ink limit {limit}%)" },
+            nearBlackToK100: { ja: "4色の黒（Illustrator が RGB の黒を変換したものなど）を K100 にしました : {count} 色", en: "Four-color blacks (such as RGB black converted by Illustrator) changed to K100: {count}" },
             imageFolder: { ja: "画像の保存先 : {path}", en: "Images saved in: {path}" },
             originalHidden: { ja: "元の配置を「{name}」レイヤーに移して隠しました。", en: "The original placement was moved to the hidden layer \"{name}\"." },
             originalRemoved: { ja: "元の配置を削除しました。", en: "The original placement was deleted." },
@@ -1617,6 +1638,31 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         gradientLabel.justify = "right";
         resolutionLabel.justify = "right";
 
+        /* カラー / Color */
+        var colorPanel = dialog.add("panel", undefined, getLabel("panel.color"));
+        setupPanel(colorPanel, 8);
+        var convertRgbCheckbox = colorPanel.add("checkbox", undefined, getLabel("checkbox.convertRgbToCmyk"));
+        convertRgbCheckbox.helpTip = getLabel("tooltip.convertRgbToCmyk", { step: CMYK_STEP });
+        convertRgbCheckbox.value = options.convertRgbToCmyk;
+        var inkLimitRow = colorPanel.add("group");
+        setupRow(inkLimitRow, "left", 6);
+        var inkLimitLabel = inkLimitRow.add("statictext", undefined, labelText("fieldLabel.inkLimit"));
+        inkLimitLabel.helpTip = getLabel("tooltip.inkLimit");
+        var inkLimitRadios = [];
+        for (var k = 0; k < INK_LIMIT_CHOICES.length; k++) {
+            var inkLimitRadio = inkLimitRow.add("radiobutton", undefined, String(INK_LIMIT_CHOICES[k]));
+            inkLimitRadio.helpTip = getLabel("tooltip.inkLimit");
+            inkLimitRadio.value = INK_LIMIT_CHOICES[k] === options.inkLimit;
+            inkLimitRadios.push(inkLimitRadio);
+        }
+        inkLimitRow.add("statictext", undefined, getLabel("text.percent"));
+        /* 変換しないときは、上限の行をディム表示にする / Dim the limit row when RGB is kept */
+        var updateInkLimitRow = function () {
+            inkLimitRow.enabled = convertRgbCheckbox.value;
+        };
+        convertRgbCheckbox.onClick = updateInkLimitRow;
+        updateInkLimitRow();
+
         /* 元の配置 / Original placement */
         var originalPanel = dialog.add("panel", undefined, getLabel("panel.originalPlacement"));
         setupPanel(originalPanel, 8);
@@ -1647,6 +1693,10 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             options.rasterizeGradients = rasterizeGradientsRadio.value;
             for (var c = 0; c < resolutionRadios.length; c++) {
                 if (resolutionRadios[c].value) options.resolution = RESOLUTION_CHOICES[c];
+            }
+            options.convertRgbToCmyk = convertRgbCheckbox.value;
+            for (var n = 0; n < inkLimitRadios.length; n++) {
+                if (inkLimitRadios[n].value) options.inkLimit = INK_LIMIT_CHOICES[n];
             }
             if (keepRadio.value) options.originalFrame = "keep";
             else if (removeRadio.value) options.originalFrame = "remove";
@@ -4555,7 +4605,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         app.scriptPreferences.enableRedraw = false;
         try {
             applyPointSettings(doc);
-            var context = createBuildContext(buildPlan, target, report);
+            var context = createBuildContext(buildPlan, target, options, report);
+            report.inkLimit = options.inkLimit;
             report.positionMode = context.mapping.mode;
             report.positionOffset = context.mapping.offsetSize;
             var tasks = buildPlan.tasks;
@@ -4639,15 +4690,17 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      * 再構築に使う値をまとめる
      * @param {Object} buildPlan - 作業の一覧
      * @param {Object} target - 対象
+     * @param {Object} options - オプション
      * @param {Object} report - 結果
      * @returns {Object} 再構築の文脈
      */
-    function createBuildContext(buildPlan, target, report) {
+    function createBuildContext(buildPlan, target, options, report) {
         var doc = target.doc;
         return {
             doc: doc,
             spread: target.spread,
             layer: target.layer,
+            options: options,
             report: report,
             mapping: computeMapping(target, buildPlan.extraction),
             noneObjectStyle: doc.objectStyles.item("$ID/[None]"),
@@ -4657,6 +4710,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             characterStyleGroup: getStyleGroup(doc.characterStyleGroups, SCRIPT_NAME),
             styleCache: {},
             swatchCache: {},
+            convertedK100Values: null,
             spotToProcess: {},
             fontResolver: createFontResolver(report),
             created: [],
@@ -5259,7 +5313,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     }
 
     /**
-     * プロセスカラーのスウォッチを返す（同じ値の名前のものがあれば使い、なければ作る）
+     * プロセスカラーのスウォッチを返す（同じ値の名前のものがあれば使い、なければ作る）。
+     * オプションがオンなら、RGB は CMYK に変換してから作る
      * @param {Object} colorDescription - カラー（RGB / CMYK / GRAY / LAB）
      * @param {Object} context - 再構築の文脈
      * @returns {Color} スウォッチ
@@ -5273,6 +5328,13 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             values = [Math.round(v[0]), Math.round(v[1]), Math.round(v[2])];
             space = ColorSpace.RGB;
             name = "R=" + values[0] + " G=" + values[1] + " B=" + values[2];
+            if (context.options.convertRgbToCmyk) {
+                if (!context.swatchCache[name]) {
+                    context.swatchCache[name] = getProcessColor({ space: "CMYK", values: convertRgbToPrintCmyk(values, context) }, context);
+                    context.report.counts.rgbToCmyk++;
+                }
+                return context.swatchCache[name];
+            }
         } else if (colorDescription.space === "LAB") {
             values = [roundTo(v[0], 1), roundTo(v[1], 1), roundTo(v[2], 1)];
             space = ColorSpace.LAB;
@@ -5281,12 +5343,145 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             values = colorDescription.space === "GRAY" ? [0, 0, 0, roundTo(v[0], 1)] : [roundTo(v[0], 1), roundTo(v[1], 1), roundTo(v[2], 1), roundTo(v[3], 1)];
             space = ColorSpace.CMYK;
             name = "C=" + values[0] + " M=" + values[1] + " Y=" + values[2] + " K=" + values[3];
+            /* RGB と CMYK が混ざったファイルは、Illustrator が開くときに RGB の黒を4色の黒にするので K100 に戻す
+               When a file mixes RGB and CMYK, Illustrator turns RGB black into four-color black on opening */
+            if (context.options.convertRgbToCmyk && hasFraction(values) && (isNearBlack(values) || isConvertedK100(values, context))) {
+                if (!context.swatchCache[name]) {
+                    context.swatchCache[name] = getProcessColor({ space: "CMYK", values: [0, 0, 0, 100] }, context);
+                    context.report.counts.nearBlackToK100++;
+                }
+                return context.swatchCache[name];
+            }
         }
         if (context.swatchCache[name]) return context.swatchCache[name];
         var color = context.doc.colors.itemByName(name);
         if (!color.isValid) color = context.doc.colors.add({ name: name, model: ColorModel.PROCESS, space: space, colorValue: values });
         context.swatchCache[name] = color;
         return color;
+    }
+
+    /**
+     * RGB の値を、印刷向けに整えた CMYK の値にする。
+     * K100_RGB_COLORS の色とほぼ黒は K100、ほかは総インク量を上限に収めて CMYK_STEP 刻みにする
+     * @param {Array<number>} rgbValues - RGB の値（0〜255）
+     * @param {Object} context - 再構築の文脈
+     * @returns {Array<number>} CMYK の値（%）
+     */
+    function convertRgbToPrintCmyk(rgbValues, context) {
+        for (var i = 0; i < K100_RGB_COLORS.length; i++) {
+            if (rgbValues.join(",") === K100_RGB_COLORS[i].join(",")) return [0, 0, 0, 100];
+        }
+        var cmykValues = convertRgbToCmyk(rgbValues, context);
+        if (isNearBlack(cmykValues)) return [0, 0, 0, 100];
+        return roundCmykWithinLimit(limitTotalInk(cmykValues, context.options.inkLimit), context.options.inkLimit);
+    }
+
+    /**
+     * RGB の値を、ドキュメントのプロファイルで CMYK の値にする
+     * @param {Array<number>} rgbValues - RGB の値（0〜255）
+     * @param {Object} context - 再構築の文脈
+     * @returns {Array<number>} CMYK の値（%）
+     */
+    function convertRgbToCmyk(rgbValues, context) {
+        /* 一時的なカラーのカラースペースを変えて、ドキュメントのプロファイルで変換する
+           Convert with the document profiles by switching the color space of a temporary color */
+        var probeColor = context.doc.colors.add({ model: ColorModel.PROCESS, space: ColorSpace.RGB, colorValue: rgbValues });
+        probeColor.space = ColorSpace.CMYK;
+        var cmykValues = probeColor.colorValue;
+        probeColor.remove();
+        return cmykValues;
+    }
+
+    /**
+     * K100_RGB_COLORS の色を、Illustrator が CMYK に変換した値かどうか。
+     * 同じプロファイルなら InDesign の変換と同じ値になる（2026-12-16 実測）
+     * @param {Array<number>} cmykValues - CMYK の値（%、小数点以下1桁）
+     * @param {Object} context - 再構築の文脈
+     * @returns {boolean} 変換した値と同じなら true
+     */
+    function isConvertedK100(cmykValues, context) {
+        var i;
+        if (!context.convertedK100Values) {
+            context.convertedK100Values = [];
+            for (i = 0; i < K100_RGB_COLORS.length; i++) context.convertedK100Values.push(convertRgbToCmyk(K100_RGB_COLORS[i], context));
+        }
+        for (i = 0; i < context.convertedK100Values.length; i++) {
+            var isSame = true;
+            for (var ink = 0; ink < 4; ink++) {
+                if (Math.abs(cmykValues[ink] - context.convertedK100Values[i][ink]) > K100_MATCH_TOLERANCE) isSame = false;
+            }
+            if (isSame) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 4色ともインクが多く、CMY の差が小さい「ほぼ黒」かどうか
+     * @param {Array<number>} cmykValues - CMYK の値（%）
+     * @returns {boolean} ほぼ黒なら true
+     */
+    function isNearBlack(cmykValues) {
+        var lowestCmy = Math.min(cmykValues[0], cmykValues[1], cmykValues[2]);
+        var highestCmy = Math.max(cmykValues[0], cmykValues[1], cmykValues[2]);
+        return cmykValues[3] >= NEAR_BLACK_MIN && lowestCmy >= NEAR_BLACK_MIN && highestCmy - lowestCmy <= NEAR_BLACK_MAX_SPREAD;
+    }
+
+    /**
+     * 小数の値があるかどうか（プロファイルで変換した色の目印。レジストレーションの 100・100・100・100 などは含めない）
+     * @param {Array<number>} values - 値
+     * @returns {boolean} 小数の値があれば true
+     */
+    function hasFraction(values) {
+        for (var i = 0; i < values.length; i++) {
+            if (values[i] !== Math.round(values[i])) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 総インク量を上限に収める。CMY のグレー成分を K に置き換え、足りなければ CMY を同じ比率で減らす
+     * @param {Array<number>} cmykValues - CMYK の値（%）
+     * @param {number} inkLimit - 総インク量の上限（%）
+     * @returns {Array<number>} CMYK の値（%）
+     */
+    function limitTotalInk(cmykValues, inkLimit) {
+        var cyan = cmykValues[0];
+        var magenta = cmykValues[1];
+        var yellow = cmykValues[2];
+        var black = cmykValues[3];
+        var excess = cyan + magenta + yellow + black - inkLimit;
+        if (excess <= 0) return cmykValues;
+        /* CMY を1ずつ減らして K を1増やすと、合計は2減る / Moving 1 from each of CMY to K lowers the total by 2 */
+        var moved = Math.min(cyan, magenta, yellow, Math.ceil(excess / 2), 100 - black);
+        cyan -= moved;
+        magenta -= moved;
+        yellow -= moved;
+        black += moved;
+        var cmyRatio = Math.min(1, (inkLimit - black) / (cyan + magenta + yellow));
+        return [cyan * cmyRatio, magenta * cmyRatio, yellow * cmyRatio, black];
+    }
+
+    /**
+     * CMYK の値を CMYK_STEP 刻みに丸め、丸めて上限を超えた分は CMY のいちばん大きい値から減らす
+     * @param {Array<number>} cmykValues - CMYK の値（%）
+     * @param {number} inkLimit - 総インク量の上限（%）
+     * @returns {Array<number>} CMYK の値（%）
+     */
+    function roundCmykWithinLimit(cmykValues, inkLimit) {
+        var rounded = [];
+        var total = 0;
+        for (var i = 0; i < 4; i++) {
+            rounded.push(Math.round(cmykValues[i] / CMYK_STEP) * CMYK_STEP);
+            total += rounded[i];
+        }
+        while (total > inkLimit) {
+            var highest = 0;
+            if (rounded[1] > rounded[highest]) highest = 1;
+            if (rounded[2] > rounded[highest]) highest = 2;
+            rounded[highest] -= CMYK_STEP;
+            total -= CMYK_STEP;
+        }
+        return rounded;
     }
 
     /**
@@ -6283,7 +6478,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             pageNumber: target.pageNumber,
             counts: {
                 paths: 0, images: 0, texts: 0, rasterized: 0, originalImages: 0, psdImages: 0, pngImages: 0, emptyPaths: 0, fillNoneTexts: 0, blankTexts: 0, hidden: 0,
-                skippedLayers: 0, symbols: 0, appearance: 0, shadows: 0, splitAppearance: 0, cornerOptions: 0,
+                skippedLayers: 0, symbols: 0, appearance: 0, shadows: 0, splitAppearance: 0, cornerOptions: 0, rgbToCmyk: 0, nearBlackToK100: 0,
                 overflow: 0, errors: 0, textSources: 0, textResults: 0,
                 reread: 0, rereadFailed: 0, garbledOnWindows: 0, kangxi: 0, restoredGlyphs: 0, glyphPaths: 0
             },
@@ -6297,6 +6492,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             positionMode: "",
             positionOffset: 0,
             imageFolder: "",
+            inkLimit: 0,
             originalAction: "keep"
         };
     }
@@ -6369,6 +6565,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             lines.push("- " + getLabel("report.mojikumiFallback", { names: quotedNames.join(getCurrentLang() === "ja" ? "" : ", ") }));
         }
         if (report.spotToProcess.length > 0) lines.push("- " + getLabel("report.spotToProcess", { names: report.spotToProcess.join(", ") }));
+        if (counts.rgbToCmyk > 0) lines.push("- " + getLabel("report.rgbToCmyk", { count: counts.rgbToCmyk, limit: report.inkLimit }));
+        if (counts.nearBlackToK100 > 0) lines.push("- " + getLabel("report.nearBlackToK100", { count: counts.nearBlackToK100 }));
         if (report.originalAction === "hide") lines.push("- " + getLabel("report.originalHidden", { name: ORIGINAL_LAYER_NAME }));
         else if (report.originalAction === "remove") lines.push("- " + getLabel("report.originalRemoved"));
         if (counts.images > counts.originalImages) lines.push("- " + getLabel("report.imageFolder", { path: report.imageFolder }));
