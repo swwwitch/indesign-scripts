@@ -70,6 +70,7 @@ Everything the script creates can be undone in a single step.
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-03-13 |
 | Last updated | 2026-11-20 |
+| Article | https://note.com/dtp_tranist/n/n7decee158029 |
 
 ### Update History
 - v1.2.6 (2026-12-02) The version, the README and other links, and the name used for saved settings now keep working even when the SCRIPTMETA block at the top is removed for redistribution (shared part updated)

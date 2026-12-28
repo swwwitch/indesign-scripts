@@ -15,6 +15,7 @@ X-com.swwwitch-Script-Name=IdLayoutGridBuilder
 X-com.swwwitch-Updated=2026-12-02
 X-com.swwwitch-README-JA=https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdLayoutGridBuilder.md
 X-com.swwwitch-README-EN=https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdLayoutGridBuilder.md
+X-com.swwwitch-Article-URL=https://note.com/dtp_tranist/n/n7decee158029
 X-com.swwwitch-Source-URL=https://github.com/swwwitch/indesign-scripts/blob/main/jsx/page/IdLayoutGridBuilder.jsx
 Description-BEGIN
 [ja]
@@ -77,6 +78,7 @@ var SCRIPT_META_COPY = {
     "X-com.swwwitch-Updated": "2026-12-02",
     "X-com.swwwitch-README-JA": "https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdLayoutGridBuilder.md",
     "X-com.swwwitch-README-EN": "https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdLayoutGridBuilder.md",
+    "X-com.swwwitch-Article-URL": "https://note.com/dtp_tranist/n/n7decee158029",
     "X-com.swwwitch-Source-URL": "https://github.com/swwwitch/indesign-scripts/blob/main/jsx/page/IdLayoutGridBuilder.jsx"
 };
 

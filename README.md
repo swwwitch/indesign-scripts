@@ -39,7 +39,7 @@ https://github.com/swwwitch/indesign-scripts/blob/main/jsx/page/IdSwitchToMaster
 
 https://github.com/swwwitch/indesign-scripts/blob/main/jsx/page/IdLayoutGridBuilder.jsx
 
-詳細：[README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdLayoutGridBuilder.md)
+詳細：[README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdLayoutGridBuilder.md)／[note記事](https://note.com/dtp_tranist/n/n7decee158029)
 
 ### PDF を1ページずつ配置
 
