@@ -14,7 +14,7 @@ Name=フォントの種別・ウエイトをまとめて切り替え
 Name[en]=Switch font variants and weights in bulk
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.1.10
+Version=1.1.11
 Release-Date=2026-06-17
 Tags=font,フォント
 X-com.swwwitch-Script-Name=IdFontConverter
@@ -76,7 +76,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.1.10",
+    "Version": "1.1.11",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-06-17",
     "Name": "フォントの種別・ウエイトをまとめて切り替え",
@@ -2211,9 +2211,12 @@ function setupColumn(columnGroup, spacing) {
                 if (!font || font.indexOf("$ID") === 0) return null;
                 var resolved = app.fonts.itemByName(font);
                 if (!resolved.isValid) return null;
-                return resolved.postscriptName;
+                /* return に直接書くと例外が catch に届かないことがある / a direct return can let the exception escape the catch */
+                var resolvedPsName = resolved.postscriptName;
+                return resolvedPsName;
             }
-            return font.postscriptName;
+            var fontPsName = font.postscriptName;
+            return fontPsName;
         } catch (e) {
             return null;
         }

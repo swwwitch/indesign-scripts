@@ -14,7 +14,7 @@ Name=目印の文字列を削除して段落スタイルを適用（シンプル
 Name[en]=Delete a marker and apply a paragraph style (simple version)
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.2.6
+Version=1.2.7
 Release-Date=2026-09-09
 Tags=style,スタイル
 X-com.swwwitch-Script-Name=IdRemoveMarkerApplyStyleSimple
@@ -75,7 +75,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.2.6",
+    "Version": "1.2.7",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-09-09",
     "Name": "目印の文字列を削除して段落スタイルを適用（シンプル版）",
@@ -1347,7 +1347,9 @@ function getSelectedStory() {
     if (app.selection.length === 0) return null;
 
     try {
-        return app.selection[0].parentStory;
+        /* return に直接書くと例外が catch に届かないことがある / a direct return can let the exception escape the catch */
+        var selectedStory = app.selection[0].parentStory;
+        return selectedStory;
     } catch (e) {
         /* テキスト以外が選択されている / Selection is not text */
         return null;

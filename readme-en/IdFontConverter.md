@@ -43,6 +43,7 @@ Switches font variants (character set, P, UD, N, NT, weight) in bulk across a se
 | Article | https://note.com/dtp_tranist/n/n261c771b4b41 |
 
 ### Update History
+- v1.1.11 (2026-12-30) Fixed a possible error when the name of a missing font cannot be read
 - v1.1.10 (2026-12-30) Shows an alert and quits when opened in an app other than InDesign (shared part added)
 - v1.1.9 (2026-12-02) The version, the README and other links, and the name used for saved settings now keep working even when the SCRIPTMETA block at the top is removed for redistribution (shared part updated)
 - v1.1.8 (2026-11-20) Clicking the script name and version at the bottom left opens About This Script (copy the script name, open the README and other links, show in Finder; shared part updated)

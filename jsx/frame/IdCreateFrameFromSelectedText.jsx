@@ -14,7 +14,7 @@ Name=選択テキストのサイズでグラフィックフレームを作成
 Name[en]=Create a graphic frame sized to the selected text
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=2.8.3
+Version=2.8.4
 Release-Date=2026-03-17
 Tags=frame,フレーム
 X-com.swwwitch-Script-Name=IdCreateFrameFromSelectedText
@@ -76,7 +76,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "2.8.3",
+    "Version": "2.8.4",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-03-17",
     "Name": "選択テキストのサイズでグラフィックフレームを作成",
@@ -1858,7 +1858,9 @@ function getTextSelectionBoundsPerCharacter(textObject) {
 
         if (mergedBounds === null) {
             try {
-                return textObject.parentTextFrames[0].geometricBounds;
+                /* return に直接書くと例外が catch に届かないことがある / a direct return can let the exception escape the catch */
+                var frameBounds = textObject.parentTextFrames[0].geometricBounds;
+                return frameBounds;
             } catch (e) {
                 return null;
             }
