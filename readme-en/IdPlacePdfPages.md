@@ -51,6 +51,7 @@ Places each page of the chosen PDF on its own page (or spread) of the frontmost 
 | Last updated | 2026-12-13 |
 
 ### Update History
+- v1.1.1 (2026-12-30) Shows an alert and quits when opened in an app other than InDesign (shared part added)
 - v1.1.0 (2026-12-13) Added where to place (frontmost / new document), the new document's size, facing pages and binding, single pages or spreads, and "fit to page (stretch)"
 - v1.0.0 (2026-12-12) First release
 

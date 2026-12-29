@@ -49,4 +49,5 @@ Places the composite fonts in the "Document fonts" folder next to the active doc
 | Last updated | 2026-12-13 |
 
 ### Update History
+- v1.0.1 (2026-12-30) Shows an alert and quits when opened in an app other than InDesign (shared part added)
 - v1.0.0 (2026-12-13) First release

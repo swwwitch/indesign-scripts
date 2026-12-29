@@ -81,6 +81,8 @@ A floating palette that counts how many times each of up to five keywords appear
 
 ### Update History
 
+- v1.4.4 (2026-12-30) Shows an alert and quits when opened in an app other than InDesign (shared part added)
+
 #### v1.4.3 (2026-12-02)
 
 - The version, the README and other links, and the name used for saved settings now keep working even when the SCRIPTMETA block at the top is removed for redistribution (shared part updated)

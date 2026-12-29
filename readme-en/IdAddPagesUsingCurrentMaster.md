@@ -41,6 +41,7 @@ Inserts a given number of pages right after the current page, carrying over the 
 | Article | https://note.com/dtp_tranist/n/n2d1a76097a39 |
 
 ### Update History
+- v1.4.3 (2026-12-30) Shows an alert and quits when opened in an app other than InDesign (shared part added)
 - v1.4.2 (2026-12-02) The version, the README and other links, and the name used for saved settings now keep working even when the SCRIPTMETA block at the top is removed for redistribution (shared part updated)
 - v1.4.1 (2026-11-20) Clicking the script name and version at the bottom left opens About This Script (copy the script name, open the README and other links, show in Finder; shared part updated)
 - v1.4.0 (2026-11-15) Added a thumbnail of the spreads after insertion to the dialog. It redraws as you change the page count and shows which pages switch sides

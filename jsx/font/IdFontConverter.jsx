@@ -1,4 +1,10 @@
 #target indesign
+// 対象アプリの確認（再利用パーツ） / Target app check (reusable)
+/* 別のアプリで開いたときは、知らせて何もしない（本体の先頭で IS_TARGET_APP を見て抜ける）
+   In another app, say so and do nothing; the main function returns when IS_TARGET_APP is false */
+var IS_TARGET_APP = (app.name.indexOf("InDesign") >= 0);
+if (!IS_TARGET_APP) alert(String($.locale || "").indexOf("ja") === 0 ? "InDesign向けのスクリプトです" : "This script is for InDesign");
+// 対象アプリの確認（再利用パーツ）ここまで / End of the reusable target app check
 
 /*
 SCRIPTMETA-BEGIN
@@ -8,11 +14,11 @@ Name=フォントの種別・ウエイトをまとめて切り替え
 Name[en]=Switch font variants and weights in bulk
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.1.9
+Version=1.1.10
 Release-Date=2026-06-17
 Tags=font,フォント
 X-com.swwwitch-Script-Name=IdFontConverter
-X-com.swwwitch-Updated=2026-12-02
+X-com.swwwitch-Updated=2026-12-30
 X-com.swwwitch-README-JA=https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdFontConverter.md
 X-com.swwwitch-README-EN=https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdFontConverter.md
 X-com.swwwitch-Article-URL=https://note.com/dtp_tranist/n/n261c771b4b41
@@ -70,12 +76,12 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.1.9",
+    "Version": "1.1.10",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-06-17",
     "Name": "フォントの種別・ウエイトをまとめて切り替え",
     "X-com.swwwitch-Script-Name": "IdFontConverter",
-    "X-com.swwwitch-Updated": "2026-12-02",
+    "X-com.swwwitch-Updated": "2026-12-30",
     "X-com.swwwitch-README-JA": "https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdFontConverter.md",
     "X-com.swwwitch-README-EN": "https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdFontConverter.md",
     "X-com.swwwitch-Article-URL": "https://note.com/dtp_tranist/n/n261c771b4b41",
@@ -1389,6 +1395,7 @@ function setupColumn(columnGroup, spacing) {
 // =========================================
 
 (function () {
+    if (!IS_TARGET_APP) return;
 
     /* ドキュメントの有無を確認 / Ensure a document is open */
     if (app.documents.length === 0) {

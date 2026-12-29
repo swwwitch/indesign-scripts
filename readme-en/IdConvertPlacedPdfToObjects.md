@@ -128,6 +128,7 @@ Reads one page of a linked PDF, or one artboard of a linked AI (Illustrator) fil
 
 ### Update History
 
+- v1.6.1 (2026-12-30) Shows an alert and quits when opened in an app other than InDesign (shared part added)
 - v1.6.0 (2026-12-16) RGB colors are converted to CMYK swatches (5% steps, black as K100, total ink limit chosen from 250, 300 or 350%). Turn off Convert RGB to CMYK to keep RGB
 - v1.5.0 (2026-12-13) Rounded rectangles are rebuilt as InDesign rectangles with corner options. The Round Corners effect becomes corner options. Effects that do not extend the appearance and multiple fills and strokes are found too
 - v1.4.0 (2026-12-13) Drop shadows in AI files become InDesign drop shadows, and other effects and brushes are expanded and rebuilt as paths. Threaded text is rebuilt with its frames linked

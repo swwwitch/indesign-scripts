@@ -1,4 +1,10 @@
 #target indesign
+// 対象アプリの確認（再利用パーツ） / Target app check (reusable)
+/* 別のアプリで開いたときは、知らせて何もしない（本体の先頭で IS_TARGET_APP を見て抜ける）
+   In another app, say so and do nothing; the main function returns when IS_TARGET_APP is false */
+var IS_TARGET_APP = (app.name.indexOf("InDesign") >= 0);
+if (!IS_TARGET_APP) alert(String($.locale || "").indexOf("ja") === 0 ? "InDesign向けのスクリプトです" : "This script is for InDesign");
+// 対象アプリの確認（再利用パーツ）ここまで / End of the reusable target app check
 
 /*
 SCRIPTMETA-BEGIN
@@ -8,12 +14,12 @@ Name=メニューアクションを調べて実行コードをコピー
 Name[en]=Look up menu actions and copy their invoke code
 Author=Peter Kahrel
 Target-App=InDesign
-Version=1.0.31
+Version=1.0.32
 Release-Date=2026-09-25
 Tags=misc,その他
 X-com.swwwitch-Script-Name=IdMenuActionsViewer
 X-com.swwwitch-Modified-By=Masahiro Takano (@swwwitch)
-X-com.swwwitch-Updated=2026-12-02
+X-com.swwwitch-Updated=2026-12-30
 X-com.swwwitch-README-JA=https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdMenuActionsViewer.md
 X-com.swwwitch-README-EN=https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdMenuActionsViewer.md
 X-com.swwwitch-Article-URL=https://note.com/dtp_tranist/n/n5038c9d2cc85
@@ -75,12 +81,12 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.0.31",
+    "Version": "1.0.32",
     "Author": "Peter Kahrel",
     "Release-Date": "2026-09-25",
     "Name": "メニューアクションを調べて実行コードをコピー",
     "X-com.swwwitch-Script-Name": "IdMenuActionsViewer",
-    "X-com.swwwitch-Updated": "2026-12-02",
+    "X-com.swwwitch-Updated": "2026-12-30",
     "X-com.swwwitch-README-JA": "https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdMenuActionsViewer.md",
     "X-com.swwwitch-README-EN": "https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdMenuActionsViewer.md",
     "X-com.swwwitch-Article-URL": "https://note.com/dtp_tranist/n/n5038c9d2cc85",
@@ -127,6 +133,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
  */
 
 (function () {
+    if (!IS_TARGET_APP) return;
 
     // =========================================
     // 基本設定 / Settings

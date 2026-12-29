@@ -53,6 +53,7 @@ Lists the pages of the active document that have no objects other than their par
 | Last updated | 2026-12-14 |
 
 ### Update History
+- v1.3.1 (2026-12-30) Shows an alert and quits when opened in an app other than InDesign (shared part added)
 - v1.3.0 (2026-12-14) Added "Include empty text frames"
 - v1.2.1 (2026-12-13) "Include empty threaded text frames" now also covers frames holding only line breaks
 - v1.2.0 (2026-12-13) Added "Include empty threaded text frames"

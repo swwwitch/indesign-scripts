@@ -1,4 +1,10 @@
 #target indesign
+// 対象アプリの確認（再利用パーツ） / Target app check (reusable)
+/* 別のアプリで開いたときは、知らせて何もしない（本体の先頭で IS_TARGET_APP を見て抜ける）
+   In another app, say so and do nothing; the main function returns when IS_TARGET_APP is false */
+var IS_TARGET_APP = (app.name.indexOf("InDesign") >= 0);
+if (!IS_TARGET_APP) alert(String($.locale || "").indexOf("ja") === 0 ? "InDesign向けのスクリプトです" : "This script is for InDesign");
+// 対象アプリの確認（再利用パーツ）ここまで / End of the reusable target app check
 
 /*
 SCRIPTMETA-BEGIN
@@ -8,11 +14,11 @@ Name=流し込んだタグ付きテキストの記述を書式に変換
 Name[en]=Convert placed tagged text markup into formatting
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.0.1
+Version=1.0.2
 Release-Date=2026-11-21
 Tags=text,テキスト
 X-com.swwwitch-Script-Name=IdRecomposeTaggedText
-X-com.swwwitch-Updated=2026-12-02
+X-com.swwwitch-Updated=2026-12-30
 X-com.swwwitch-README-JA=https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdRecomposeTaggedText.md
 X-com.swwwitch-README-EN=https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdRecomposeTaggedText.md
 X-com.swwwitch-Source-URL=https://github.com/swwwitch/indesign-scripts/blob/main/jsx/text/IdRecomposeTaggedText.jsx
@@ -69,12 +75,12 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.0.1",
+    "Version": "1.0.2",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-11-21",
     "Name": "流し込んだタグ付きテキストの記述を書式に変換",
     "X-com.swwwitch-Script-Name": "IdRecomposeTaggedText",
-    "X-com.swwwitch-Updated": "2026-12-02",
+    "X-com.swwwitch-Updated": "2026-12-30",
     "X-com.swwwitch-README-JA": "https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdRecomposeTaggedText.md",
     "X-com.swwwitch-README-EN": "https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdRecomposeTaggedText.md",
     "X-com.swwwitch-Source-URL": "https://github.com/swwwitch/indesign-scripts/blob/main/jsx/text/IdRecomposeTaggedText.jsx"
@@ -115,6 +121,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
  */
 
 (function () {
+    if (!IS_TARGET_APP) return;
 
     // =========================================
     // ユーザー設定 / User settings

@@ -1,5 +1,11 @@
 #target indesign
 #targetengine "IdDeleteBlankPagesPalette"
+// 対象アプリの確認（再利用パーツ） / Target app check (reusable)
+/* 別のアプリで開いたときは、知らせて何もしない（本体の先頭で IS_TARGET_APP を見て抜ける）
+   In another app, say so and do nothing; the main function returns when IS_TARGET_APP is false */
+var IS_TARGET_APP = (app.name.indexOf("InDesign") >= 0);
+if (!IS_TARGET_APP) alert(String($.locale || "").indexOf("ja") === 0 ? "InDesign向けのスクリプトです" : "This script is for InDesign");
+// 対象アプリの確認（再利用パーツ）ここまで / End of the reusable target app check
 
 /*
 SCRIPTMETA-BEGIN
@@ -9,11 +15,11 @@ Name=白ページを削除
 Name[en]=Delete blank pages
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.3.0
+Version=1.3.1
 Release-Date=2026-12-13
 Tags=page,ページ
 X-com.swwwitch-Script-Name=IdDeleteBlankPages
-X-com.swwwitch-Updated=2026-12-14
+X-com.swwwitch-Updated=2026-12-30
 X-com.swwwitch-README-JA=https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdDeleteBlankPagesPalette.md
 X-com.swwwitch-README-EN=https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdDeleteBlankPagesPalette.md
 X-com.swwwitch-Source-URL=https://github.com/swwwitch/indesign-scripts/blob/main/jsx/page/IdDeleteBlankPagesPalette.jsx
@@ -90,12 +96,12 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.3.0",
+    "Version": "1.3.1",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-12-13",
     "Name": "白ページを削除",
     "X-com.swwwitch-Script-Name": "IdDeleteBlankPages",
-    "X-com.swwwitch-Updated": "2026-12-14",
+    "X-com.swwwitch-Updated": "2026-12-30",
     "X-com.swwwitch-README-JA": "https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdDeleteBlankPagesPalette.md",
     "X-com.swwwitch-README-EN": "https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdDeleteBlankPagesPalette.md",
     "X-com.swwwitch-Source-URL": "https://github.com/swwwitch/indesign-scripts/blob/main/jsx/page/IdDeleteBlankPagesPalette.jsx"
@@ -128,6 +134,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
 // http://opensource.org/licenses/mit-license.php
 
 (function () {
+    if (!IS_TARGET_APP) return;
 
     // =========================================
     // 初期設定 / Settings
