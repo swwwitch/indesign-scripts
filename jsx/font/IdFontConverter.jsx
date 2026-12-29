@@ -14,7 +14,7 @@ Name=フォントの種別・ウエイトをまとめて切り替え
 Name[en]=Switch font variants and weights in bulk
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.1.11
+Version=1.1.12
 Release-Date=2026-06-17
 Tags=font,フォント
 X-com.swwwitch-Script-Name=IdFontConverter
@@ -76,7 +76,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.1.11",
+    "Version": "1.1.12",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-06-17",
     "Name": "フォントの種別・ウエイトをまとめて切り替え",
@@ -1754,11 +1754,31 @@ function setupColumn(columnGroup, spacing) {
 
     var changedCount = 0;
     app.doScript(function () {
+        // スタイルを変えると文字のフォントの読み取り結果も変わるため、変える文字は先に控える
+        // Changing styles alters what the text reports, so the text to change is recorded first
+        var textJobs = [];
+        for (var tj = 0; tj < targets.length; tj++) {
+            textJobs.push(collectTextJobs(targets[tj], fontNameMap));
+        }
+
+        // スタイルは文字より先に適用する。後にすると、文字のウエイトがスタイル側に引きずられ、存在しないフォントになることがある
+        // Styles go before the text; the other way round, the text's weight can follow the style and become a font that does not exist
+        // （スタイルはテキストオブジェクト数には数えない / styles are not counted as text objects）
+        if (includeStyles) {
+            var styleRecords = recordStyleFonts(activeDocument.allParagraphStyles, fontNameMap)
+                .concat(recordStyleFonts(activeDocument.allCharacterStyles, fontNameMap));
+            if (hasMappedRecord(styleRecords)) {
+                var textRecords = recordDocumentTextFonts();
+                settleStyleFonts(styleRecords);
+                restoreDraggedTexts(textRecords, fontNameMap);
+            }
+        }
+
         // 同一ストーリーを複数 target で重複カウントしない / Don't count the same story twice across targets
         var countedStoryIds = {};
-        for (var tj = 0; tj < targets.length; tj++) {
+        for (tj = 0; tj < targets.length; tj++) {
             var target = targets[tj];
-            if (applyChangesToTarget(target, fontNameMap) > 0) {
+            if (applyTextJobs(target, textJobs[tj]) > 0) {
                 var storyId = null;
                 try { storyId = target.story.id; } catch (e) { storyId = null; }
                 if (storyId === null) {
@@ -1768,11 +1788,6 @@ function setupColumn(columnGroup, spacing) {
                     changedCount++;
                 }
             }
-        }
-        // スタイルは適用のみ（テキストオブジェクト数には数えない）/ Styles are applied but not counted as text objects
-        if (includeStyles) {
-            applyChangesToStyles(activeDocument.allParagraphStyles, fontNameMap);
-            applyChangesToStyles(activeDocument.allCharacterStyles, fontNameMap);
         }
         // 合成フォントも適用のみ（テキストオブジェクト数には数えない）/ Composite fonts applied but not counted
         if (includeComposite) {
@@ -2193,7 +2208,14 @@ function setupColumn(columnGroup, spacing) {
      */
     function styleFontPsName(style) {
         try {
-            return fontPsNameOf(style.appliedFont);
+            var styleFont = style.appliedFont;
+            // ファミリー名だけの文字列で返ることがあるので、スタイル名を足してフォントを特定する
+            // It can come back as a bare family name; add the style name to identify the font
+            if (typeof styleFont === "string" && styleFont && styleFont.indexOf("\t") < 0 && typeof style.fontStyle === "string") {
+                styleFont += "\t" + style.fontStyle;
+            }
+            var stylePsName = fontPsNameOf(styleFont);
+            return stylePsName;
         } catch (e) {
             return null;
         }
@@ -2210,6 +2232,9 @@ function setupColumn(columnGroup, spacing) {
             if (typeof font === "string") {
                 if (!font || font.indexOf("$ID") === 0) return null;
                 var resolved = app.fonts.itemByName(font);
+                // 環境にないフォントは app 側では名前が空になるので、ドキュメント側の一覧で探す
+                // A missing font has an empty name in app.fonts, so look it up in the document's own list
+                if (!resolved.isValid || !resolved.postscriptName) resolved = activeDocument.fonts.itemByName(font);
                 if (!resolved.isValid) return null;
                 /* return に直接書くと例外が catch に届かないことがある / a direct return can let the exception escape the catch */
                 var resolvedPsName = resolved.postscriptName;
@@ -2752,12 +2777,12 @@ function setupColumn(columnGroup, spacing) {
     // =========================================
 
     /**
-     * 1 つの対象テキストへフォント変更を適用する
+     * 1 つの対象テキストから、フォントを変える文字の範囲を集める
      * @param {object} target 対象テキスト
      * @param {Object} nameMap 変換表（変更前 → 変更後）
-     * @returns {number} 変更があれば 1、なければ 0
+     * @returns {Array<{first: Character, last: Character, font: Font}>} 変える範囲と新しいフォント
      */
-    function applyChangesToTarget(target, nameMap) {
+    function collectTextJobs(target, nameMap) {
         var ranges = target.ranges;
         var fonts = appliedFontsOf(ranges);
         var clip = target.clip;
@@ -2766,7 +2791,7 @@ function setupColumn(columnGroup, spacing) {
             try {
                 clipStart = clip.first.index;
                 clipEnd = clip.last.index;
-            } catch (eClip) { return 0; }
+            } catch (eClip) { return []; }
         }
 
         // 先に各区切りの最初と最後の文字を控える（適用で textStyleRange が組み直されても安全）。
@@ -2796,6 +2821,16 @@ function setupColumn(columnGroup, spacing) {
 
             jobs.push({ first: firstChar, last: lastChar, font: getFontObject(newName) });
         }
+        return jobs;
+    }
+
+    /**
+     * collectTextJobs で集めた範囲のフォントを変える
+     * @param {object} target 対象テキスト
+     * @param {Array<object>} jobs collectTextJobs の戻り値
+     * @returns {number} 変更があれば 1、なければ 0
+     */
+    function applyTextJobs(target, jobs) {
         if (jobs.length === 0) return 0;
 
         // ロックを一時解除 / Temporarily unlock
@@ -2872,19 +2907,122 @@ function setupColumn(columnGroup, spacing) {
     }
 
     /**
-     * 段落・文字スタイルへフォント変更を適用する
+     * スタイルごとに、処理後にあるべきフォントを控える（変換しないスタイルは今のフォント）
      * @param {Array<ParagraphStyle|CharacterStyle>} styles 対象のスタイル
      * @param {Object} nameMap 変換表（変更前 → 変更後）
-     * @returns {void}
+     * @returns {Array<{style: object, wantedName: string, isMapped: boolean}>} 控え
      */
-    function applyChangesToStyles(styles, nameMap) {
+    function recordStyleFonts(styles, nameMap) {
+        var records = [];
         for (var k = 0; k < styles.length; k++) {
             var psName = styleFontPsName(styles[k]);
             if (!psName) continue;
-            var newName = nameMap[psName];
-            if (!newName) continue;
+            var isMapped = nameMap.hasOwnProperty(psName);
+            records.push({ style: styles[k], wantedName: isMapped ? nameMap[psName] : psName, isMapped: isMapped });
+        }
+        return records;
+    }
+
+    /**
+     * 控えの中に変換するスタイルがあるかを判定する
+     * @param {Array<object>} records recordStyleFonts の戻り値
+     * @returns {boolean} あれば true
+     */
+    function hasMappedRecord(records) {
+        for (var i = 0; i < records.length; i++) {
+            if (records[i].isMapped) return true;
+        }
+        return false;
+    }
+
+    /**
+     * スタイルのフォントを控えのとおりにする。親を変えると子のウエイトが引きずられることがあるので、そろうまで繰り返す
+     * @param {Array<object>} records recordStyleFonts の戻り値
+     * @returns {void}
+     */
+    function settleStyleFonts(records) {
+        var MAX_PASSES = 5;
+        for (var pass = 0; pass < MAX_PASSES; pass++) {
+            var hasSet = false;
+            for (var i = 0; i < records.length; i++) {
+                if (styleFontPsName(records[i].style) === records[i].wantedName) continue;
+                var wantedFont = allFontByPs[records[i].wantedName];
+                if (!wantedFont) continue;
+                try {
+                    records[i].style.appliedFont = wantedFont;
+                    hasSet = true;
+                } catch (e) { }
+            }
+            if (!hasSet) return;
+        }
+    }
+
+    /**
+     * ドキュメント内のすべてのテキスト（表のセル・脚注を含む）のフォントを控える
+     * @returns {Array<{container: object, start: number, end: number, psName: string}>} 書式の区切りごとの控え
+     */
+    function recordDocumentTextFonts() {
+        var records = [];
+        var stories = activeDocument.stories;
+        for (var i = 0; i < stories.length; i++) recordTextFonts(stories[i], records);
+        return records;
+    }
+
+    /**
+     * 1 つのテキストのフォントを、書式の区切りごとに控える（表のセル・脚注は中へたどる）
+     * @param {Story|Text} container 対象のテキスト
+     * @param {Array<object>} records 記録先
+     * @returns {void}
+     */
+    function recordTextFonts(container, records) {
+        var ranges = container.textStyleRanges;
+        var fonts = appliedFontsOf(ranges);
+        if (fonts.length > 0) {
+            var starts = ranges.everyItem().index;
+            var lengths = ranges.everyItem().length;
+            if (!(starts instanceof Array)) starts = [starts];
+            if (!(lengths instanceof Array)) lengths = [lengths];
+            if (starts.length === fonts.length && lengths.length === fonts.length) {
+                for (var i = 0; i < fonts.length; i++) {
+                    var psName = fontPsNameOf(fonts[i]);
+                    if (!psName || lengths[i] === 0) continue;
+                    var start = starts[i] - starts[0];
+                    records.push({ container: container, start: start, end: start + lengths[i] - 1, psName: psName });
+                }
+            }
+        }
+
+        var tables = [], footnotes = [];
+        try { tables = collectionToArray(container.tables); } catch (e) { }
+        try { footnotes = collectionToArray(container.footnotes); } catch (e2) { }
+        for (var t = 0; t < tables.length; t++) {
+            var cells = collectionToArray(tables[t].cells);
+            for (var c = 0; c < cells.length; c++) {
+                var cellText = cellTextOf(cells[c]);
+                if (cellText) recordTextFonts(cellText, records);
+            }
+        }
+        for (var f = 0; f < footnotes.length; f++) {
+            var footnoteTexts = footnotes[f].texts;
+            if (footnoteTexts.length > 0) recordTextFonts(footnoteTexts[0], records);
+        }
+    }
+
+    /**
+     * スタイルの変更に引きずられてフォントが変わった文字を、元のフォントに戻す（スタイルどおりに変わった文字はそのまま）
+     * @param {Array<object>} records recordDocumentTextFonts の戻り値
+     * @param {Object} nameMap 変換表（変更前 → 変更後）
+     * @returns {void}
+     */
+    function restoreDraggedTexts(records, nameMap) {
+        for (var i = 0; i < records.length; i++) {
+            var record = records[i];
             try {
-                styles[k].appliedFont = getFontObject(newName);
+                var currentName = fontPsNameOf(record.container.characters[record.start].appliedFont);
+                if (currentName === record.psName) continue;
+                if (nameMap.hasOwnProperty(record.psName) && currentName === nameMap[record.psName]) continue;
+                var originalFont = allFontByPs[record.psName];
+                if (originalFont) record.container.characters.itemByRange(record.start, record.end).appliedFont = originalFont;
             } catch (e) { }
         }
     }
