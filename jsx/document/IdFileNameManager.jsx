@@ -14,7 +14,7 @@ Name=ファイル名をセグメント単位で編集してリネーム・保存
 Name[en]=Edit the file name by segment, then rename or save
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.3.12
+Version=1.3.13
 Release-Date=2026-05-27
 Tags=document,ドキュメント
 X-com.swwwitch-Script-Name=IdFileNameManager
@@ -78,7 +78,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.3.12",
+    "Version": "1.3.13",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-05-27",
     "Name": "ファイル名をセグメント単位で編集してリネーム・保存",
@@ -2018,7 +2018,10 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
          * @returns {string} 整えた文字列
          */
         function cleanFilenameChars(str, mode) {
-            var replacement = (mode === 'dash') ? '-' : (mode === 'underscore') ? '_' : '';
+            /* 入れ子の三項演算子は ExtendScript が誤って評価するので使わない / ExtendScript misreads nested ternaries */
+            var replacement = '';
+            if (mode === 'dash') replacement = '-';
+            else if (mode === 'underscore') replacement = '_';
             // 連続する空白を 1 つにまとめてから per-char で置換（mode='dash' で "  " が "--" にならないように）
             var s = String(str).replace(/\s+/g, ' ');
             var result = '';
