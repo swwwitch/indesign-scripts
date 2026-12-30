@@ -14,7 +14,7 @@ Name=フォントの種別・ウエイトをまとめて切り替え
 Name[en]=Switch font variants and weights in bulk
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.1.12
+Version=1.1.13
 Release-Date=2026-06-17
 Tags=font,フォント
 X-com.swwwitch-Script-Name=IdFontConverter
@@ -76,7 +76,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.1.12",
+    "Version": "1.1.13",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-06-17",
     "Name": "フォントの種別・ウエイトをまとめて切り替え",
@@ -1861,10 +1861,8 @@ function setupColumn(columnGroup, spacing) {
 
             if (typeName === "TextFrame") {
                 if (frameInScope(item)) addStoryTarget(item.parentStory);
-            } else if (typeName === "Cell") {
-                // 表セルは cell.texts[0] 経由で扱う / Table cells are handled via cell.texts[0]
-                var cellText = cellTextOf(item);
-                if (cellText) addTextTarget(cellText);
+            } else if (typeName === "Cell" || typeName === "Table") {
+                addCellTargets(item);
             } else if (TEXT_TYPES[typeName]) {
                 addTextTarget(item); // 選択した文字だけを変える / only the selected characters
             } else if (typeName === "Group") {
@@ -1886,8 +1884,8 @@ function setupColumn(columnGroup, spacing) {
 
             if (typeName === "TextFrame") {
                 if (frameInScope(item)) addStoryTarget(item.parentStory);
-            } else if (typeName === "Cell") {
-                var cellText = cellTextOf(item);
+            } else if (typeName === "Cell" || typeName === "Table") {
+                var cellText = cellTextOf(item.cells[0]);
                 if (cellText) {
                     try { addStoryTarget(cellText.parentStory); } catch (e2) { }
                 }
@@ -1896,6 +1894,21 @@ function setupColumn(columnGroup, spacing) {
             } else if (typeName === "Group") {
                 collectStoriesFromSelection(item.pageItems);
             }
+        }
+    }
+
+    /**
+     * 選択したセルのテキストを、1セルずつ targets に追加する。
+     * 複数のセルを選んでも選択は Cell 1個で返り、texts[0] は先頭のセルだけなので cells でたどる
+     * （表全体や、1セルだけの表のセルを選ぶと Table で返る）
+     * @param {Cell|Table} cellsOwner 選択したセル、または表
+     * @returns {void}
+     */
+    function addCellTargets(cellsOwner) {
+        var cells = cellsOwner.cells.everyItem().getElements();
+        for (var i = 0; i < cells.length; i++) {
+            var cellText = cellTextOf(cells[i]);
+            if (cellText) addTextTarget(cellText);
         }
     }
 

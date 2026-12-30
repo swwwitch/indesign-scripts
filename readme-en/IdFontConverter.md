@@ -43,6 +43,7 @@ Switches font variants (character set, P, UD, N, NT, weight) in bulk across a se
 | Article | https://note.com/dtp_tranist/n/n261c771b4b41 |
 
 ### Update History
+- v1.1.13 (2026-12-30) Fixed only the first cell being changed when several table cells were selected, and text not being changed when a whole table was selected
 - v1.1.12 (2026-12-30) Fixed text sometimes ending up in a nonexistent font weight when paragraph styles were changed too, and fonts in character styles and composite fonts not being changed
 - v1.1.11 (2026-12-30) Fixed a possible error when the name of a missing font cannot be read
 - v1.1.10 (2026-12-30) Shows an alert and quits when opened in an app other than InDesign (shared part added)
