@@ -14,7 +14,7 @@ Name=フォントの種別・ウエイトをまとめて切り替え
 Name[en]=Switch font variants and weights in bulk
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.1.13
+Version=1.1.14
 Release-Date=2026-06-17
 Tags=font,フォント
 X-com.swwwitch-Script-Name=IdFontConverter
@@ -76,7 +76,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.1.13",
+    "Version": "1.1.14",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-06-17",
     "Name": "フォントの種別・ウエイトをまとめて切り替え",
@@ -1778,7 +1778,7 @@ function setupColumn(columnGroup, spacing) {
         var countedStoryIds = {};
         for (tj = 0; tj < targets.length; tj++) {
             var target = targets[tj];
-            if (applyTextJobs(target, textJobs[tj]) > 0) {
+            if (applyTextJobs(target, textJobs[tj], fontNameMap) > 0) {
                 var storyId = null;
                 try { storyId = target.story.id; } catch (e) { storyId = null; }
                 if (storyId === null) {
@@ -2838,13 +2838,68 @@ function setupColumn(columnGroup, spacing) {
     }
 
     /**
+     * 文字の無い位置（末尾の表の直後など）に残った元のフォントを変える。
+     * 文字のフォントを変えても、この位置は長さ 0 の区切りとして残り、あとで入力した文字が元のフォントになる。
+     * 挿入点の appliedFont は入力前の一時的な設定で、別の場所に設定すると消えるため、区切りに設定する
+     * Changes the original font left at positions without characters, such as right after a trailing table.
+     * @param {object} target 対象テキスト
+     * @param {Object} nameMap 変換表（変更前 → 変更後）
+     * @returns {boolean} 変更があれば true
+     */
+    function applyToEmptyRanges(target, nameMap) {
+        var changed = false;
+        try {
+            var emptyRanges = emptyRangesOf(target.ranges);
+            var clip = target.clip;
+            if (clip) {
+                /* 選択の中だけにする。末尾の文字まで選んでいれば、その直後も含める
+                   Keep to the selection; include the end position when the last character is selected */
+                var inside = [];
+                for (var i = 0; i < emptyRanges.length; i++) {
+                    if (emptyRanges[i].index > clip.first.index && emptyRanges[i].index <= clip.last.index) inside.push(emptyRanges[i]);
+                }
+                var owner = clip.last.parent;
+                if (owner.characters.lastItem().index === clip.last.index) {
+                    var endRange = owner.textStyleRanges.lastItem();
+                    if (endRange.length === 0) inside.push(endRange);
+                }
+                emptyRanges = inside;
+            }
+            for (var j = 0; j < emptyRanges.length; j++) {
+                var newName = nameMap[fontPsNameOf(emptyRanges[j].appliedFont)];
+                if (!newName) continue;
+                emptyRanges[j].appliedFont = getFontObject(newName);
+                changed = true;
+            }
+        } catch (e) { }
+        return changed;
+    }
+
+    /**
+     * 長さ 0 の区切りを取り出す
+     * @param {TextStyleRanges} ranges 書式の区切り
+     * @returns {Array<TextStyleRange>} 長さ 0 の区切り
+     */
+    function emptyRangesOf(ranges) {
+        var result = [];
+        if (ranges.length === 0) return result;
+        var lengths = ranges.everyItem().length;
+        if (!(lengths instanceof Array)) lengths = [lengths];
+        for (var i = 0; i < lengths.length; i++) {
+            if (lengths[i] === 0) result.push(ranges[i]);
+        }
+        return result;
+    }
+
+    /**
      * collectTextJobs で集めた範囲のフォントを変える
      * @param {object} target 対象テキスト
      * @param {Array<object>} jobs collectTextJobs の戻り値
+     * @param {Object} nameMap 変換表（変更前 → 変更後）
      * @returns {number} 変更があれば 1、なければ 0
      */
-    function applyTextJobs(target, jobs) {
-        if (jobs.length === 0) return 0;
+    function applyTextJobs(target, jobs, nameMap) {
+        if (jobs.length === 0 && emptyRangesOf(target.ranges).length === 0) return 0;
 
         // ロックを一時解除 / Temporarily unlock
         var savedLocked = unlockFramesFor(target);
@@ -2859,6 +2914,7 @@ function setupColumn(columnGroup, spacing) {
                     changed = true;
                 } catch (e3) { }
             }
+            if (applyToEmptyRanges(target, nameMap)) changed = true;
         } finally {
             // ロック状態を復元 / Restore lock states
             restoreLocks(savedLocked);
@@ -3000,7 +3056,7 @@ function setupColumn(columnGroup, spacing) {
                     var psName = fontPsNameOf(fonts[i]);
                     if (!psName || lengths[i] === 0) continue;
                     var start = starts[i] - starts[0];
-                    records.push({ container: container, start: start, end: start + lengths[i] - 1, psName: psName });
+                    records.push({ container: container, start: start, end: start + lengths[i] - 1, isLast: i === fonts.length - 1, psName: psName });
                 }
             }
         }
@@ -3035,7 +3091,13 @@ function setupColumn(columnGroup, spacing) {
                 if (currentName === record.psName) continue;
                 if (nameMap.hasOwnProperty(record.psName) && currentName === nameMap[record.psName]) continue;
                 var originalFont = allFontByPs[record.psName];
-                if (originalFont) record.container.characters.itemByRange(record.start, record.end).appliedFont = originalFont;
+                if (!originalFont) continue;
+                record.container.characters.itemByRange(record.start, record.end).appliedFont = originalFont;
+                if (record.isLast) {
+                    // 末尾の表の直後（長さ 0 の区切り）も戻す / Also restore the position after a trailing table
+                    var endRange = record.container.textStyleRanges.lastItem();
+                    if (endRange.length === 0) endRange.appliedFont = originalFont;
+                }
             } catch (e) { }
         }
     }
