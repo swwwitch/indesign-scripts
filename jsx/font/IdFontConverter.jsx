@@ -14,7 +14,7 @@ Name=フォントの種別・ウエイトをまとめて切り替え
 Name[en]=Switch font variants and weights in bulk
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.1.14
+Version=1.1.15
 Release-Date=2026-06-17
 Tags=font,フォント
 X-com.swwwitch-Script-Name=IdFontConverter
@@ -76,7 +76,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.1.14",
+    "Version": "1.1.15",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-06-17",
     "Name": "フォントの種別・ウエイトをまとめて切り替え",
@@ -1908,7 +1908,12 @@ function setupColumn(columnGroup, spacing) {
         var cells = cellsOwner.cells.everyItem().getElements();
         for (var i = 0; i < cells.length; i++) {
             var cellText = cellTextOf(cells[i]);
-            if (cellText) addTextTarget(cellText);
+            if (!cellText) continue;
+            if (isEmptyText(cellText)) {
+                pushEmptyCellTarget(cellText.parentStory, cellText, collectionToArray(cellText.parentTextFrames));
+            } else {
+                addTextTarget(cellText);
+            }
         }
     }
 
@@ -2023,6 +2028,10 @@ function setupColumn(columnGroup, spacing) {
             for (var c = 0; c < cells.length; c++) {
                 var cellText = cellTextOf(cells[c]);
                 if (!cellText) continue;
+                if (isEmptyText(cellText)) {
+                    pushEmptyCellTarget(story, cellText, frames);
+                    continue;
+                }
                 pushTarget(story, cellText.textStyleRanges, frames, null);
                 addNestedTextTargets(cellText, story, frames);
             }
@@ -2050,6 +2059,28 @@ function setupColumn(columnGroup, spacing) {
             sortKey: sortKeyOfFrames(frames),
             clip: clip
         });
+    }
+
+    /**
+     * 空のセルを targets に 1 件追加する。空のセルには書式の区切りが無いので、テキストそのものを持たせる
+     * （変えないと、あとで入力した文字が元のフォントになる）
+     * @param {Story} story 所属するストーリー
+     * @param {Text} cellText 空のセルのテキスト
+     * @param {Array<TextFrame>} frames ロック解除と並べ替えに使うフレーム
+     * @returns {void}
+     */
+    function pushEmptyCellTarget(story, cellText, frames) {
+        pushTarget(story, cellText.textStyleRanges, frames, null);
+        targets[targets.length - 1].emptyText = cellText;
+    }
+
+    /**
+     * テキストに文字が 1 つも無いかを判定する
+     * @param {Text} text 調べるテキスト
+     * @returns {boolean} 無ければ true
+     */
+    function isEmptyText(text) {
+        try { return text.characters.length === 0; } catch (e) { return false; }
     }
 
     /**
@@ -2157,7 +2188,7 @@ function setupColumn(columnGroup, spacing) {
      * @returns {void}
      */
     function scanTargetFonts(target) {
-        var fonts = appliedFontsOf(target.ranges);
+        var fonts = target.emptyText ? [target.emptyText.insertionPoints[0].appliedFont] : appliedFontsOf(target.ranges);
         for (var i = 0; i < fonts.length; i++) {
             var psName = fontPsNameOf(fonts[i]);
             if (psName) classifyFontChange(psName);
@@ -2796,6 +2827,11 @@ function setupColumn(columnGroup, spacing) {
      * @returns {Array<{first: Character, last: Character, font: Font}>} 変える範囲と新しいフォント
      */
     function collectTextJobs(target, nameMap) {
+        if (target.emptyText) {
+            var emptyNewName = nameMap[fontPsNameOf(target.emptyText.insertionPoints[0].appliedFont)];
+            return emptyNewName ? [{ emptyText: target.emptyText, font: getFontObject(emptyNewName) }] : [];
+        }
+
         var ranges = target.ranges;
         var fonts = appliedFontsOf(ranges);
         var clip = target.clip;
@@ -2909,6 +2945,11 @@ function setupColumn(columnGroup, spacing) {
         try {
             for (var j = 0; j < jobs.length; j++) {
                 try {
+                    if (jobs[j].emptyText) {
+                        jobs[j].emptyText.appliedFont = jobs[j].font;
+                        changed = true;
+                        continue;
+                    }
                     // 文字の親（ストーリー・セル・脚注）の characters で範囲を作る / Build the range on the characters of the owning story, cell or footnote
                     jobs[j].first.parent.characters.itemByRange(jobs[j].first, jobs[j].last).appliedFont = jobs[j].font;
                     changed = true;
@@ -3068,7 +3109,13 @@ function setupColumn(columnGroup, spacing) {
             var cells = collectionToArray(tables[t].cells);
             for (var c = 0; c < cells.length; c++) {
                 var cellText = cellTextOf(cells[c]);
-                if (cellText) recordTextFonts(cellText, records);
+                if (!cellText) continue;
+                if (isEmptyText(cellText)) {
+                    var emptyPsName = fontPsNameOf(cellText.insertionPoints[0].appliedFont);
+                    if (emptyPsName) records.push({ emptyText: cellText, psName: emptyPsName });
+                } else {
+                    recordTextFonts(cellText, records);
+                }
             }
         }
         for (var f = 0; f < footnotes.length; f++) {
@@ -3087,11 +3134,16 @@ function setupColumn(columnGroup, spacing) {
         for (var i = 0; i < records.length; i++) {
             var record = records[i];
             try {
-                var currentName = fontPsNameOf(record.container.characters[record.start].appliedFont);
+                var firstPosition = record.emptyText ? record.emptyText.insertionPoints[0] : record.container.characters[record.start];
+                var currentName = fontPsNameOf(firstPosition.appliedFont);
                 if (currentName === record.psName) continue;
                 if (nameMap.hasOwnProperty(record.psName) && currentName === nameMap[record.psName]) continue;
                 var originalFont = allFontByPs[record.psName];
                 if (!originalFont) continue;
+                if (record.emptyText) {
+                    record.emptyText.appliedFont = originalFont;
+                    continue;
+                }
                 record.container.characters.itemByRange(record.start, record.end).appliedFont = originalFont;
                 if (record.isLast) {
                     // 末尾の表の直後（長さ 0 の区切り）も戻す / Also restore the position after a trailing table

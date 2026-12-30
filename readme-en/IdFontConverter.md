@@ -43,6 +43,7 @@ Switches font variants (character set, P, UD, N, NT, weight) in bulk across a se
 | Article | https://note.com/dtp_tranist/n/n261c771b4b41 |
 
 ### Update History
+- v1.1.15 (2026-12-30) Fixed the original font remaining in empty table cells, so that text typed there later used the original font
 - v1.1.14 (2026-12-30) Fixed the original font remaining right after a table at the end of a cell or other text, so that text typed there later used the original font
 - v1.1.13 (2026-12-30) Fixed only the first cell being changed when several table cells were selected, and text not being changed when a whole table was selected
 - v1.1.12 (2026-12-30) Fixed text sometimes ending up in a nonexistent font weight when paragraph styles were changed too, and fonts in character styles and composite fonts not being changed
