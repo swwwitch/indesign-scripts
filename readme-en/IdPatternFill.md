@@ -16,7 +16,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
   - Basic patterns: dots (grid, staggered, brick by row, brick by column, hexagon, random), diagonal lines (rising or falling), horizontal lines, vertical lines, checkerboard, triangles and hexagons, with size, pitch and color
   - Libraries: the pattern libraries bundled with Illustrator, including the classic ones
   - Pattern swatches of documents open in Illustrator
-- Only dots that fit inside the object's shape are placed, so none are cut off at the edge (you can also keep overflowing dots)
+- Only dots, checkerboard squares, triangles and hexagons that fit completely inside the object's shape are placed, so none are cut off at the edge (you can also keep those crossing the edge, cropped by the shape)
 - Click a sample to choose a pattern
 - Patterns are previewed in the dialog, inside the selected object's shape
 - Set the scale, angle and margin
@@ -47,7 +47,6 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 - Size jitter: varies the dot size. Dots shrink from the given diameter by up to this percentage (0-90%)
 - Density: share of the randomly placed dots to keep. Used only by Dots (Random)
 - Offset: fits the dots inside the object's shape offset by this amount. Negative values shrink it; positive values allow overflow
-- Keep Overflowing Dots: keeps dots that cross the edge, cropped by the object's shape. Offset is not used
 - Reshuffle: draws a new random arrangement and size jitter
 
 #### Options
@@ -55,8 +54,10 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 - Scale: scales only the pattern (1-1000%). Not used for the basic patterns
 - Angle: rotates only the pattern. For a rotated object, the angle is relative to the object. For diagonal lines it is added to their 45 degrees. Not used by Dots (Random)
 - Margin: space between the object's edge and the pattern. The pattern fills the shape moved inward by this width, following ellipses and rounded corners too. For dots, it is combined with Offset
+- Remove Shapes Cut by the Edge: when on (default), only the dots, checkerboard squares, triangles or hexagons that fit completely inside the object's shape (inside the margin, if any) are placed. When off, those crossing the edge are kept and cropped by the shape, and Offset for dots is not used. Not used for lines or library and document patterns
 - Expand Pattern: saves the pattern fill (strokes for the basic lines) as regular paths. You can edit each shape in Illustrator, but it is no longer a pattern fill. Basic patterns other than lines are always regular paths
 - Replace Existing Content: when on (default), images and other content in the objects are removed and replaced with the pattern. When off, objects that already have content are skipped
+- Reset (button at the lower left): returns every setting to its default, except the source and the selected pattern
 
 ### Notes and limitations
 
@@ -67,7 +68,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 - With several objects selected, the preview shows the first one, before rotation and flipping.
 - When the pattern is too fine to see as a whole, the preview enlarges the center. Exact dot positions (or the arrangement, for random) may then differ from the result.
 - For patterns from libraries and documents, the preview scales an image made when the source was loaded. It ignores the angle, and the pattern may start at a different position. Click Update to render the preview in Illustrator exactly as it will be placed (the dialog closes and reopens).
-- Dots are arranged around the object's center so that as many as possible fit (above 10,000 dots, one is simply placed at the center).
+- When shapes cut by the edge are removed, the rest are arranged around the object's center so that as many as possible fit (above 10,000 shapes, one is simply placed at the center).
 - The limit is about 50,000 dots, checkerboard squares, triangles or hexagons per object (10,000 for random).
 - Corner options such as rounded corners are taken into account for rectangles only. On other shapes, dots may be cut off at such corners.
 - Changing the object's shape or size after placing does not rearrange the dots. Run the script again.
@@ -75,7 +76,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 - Nothing proceeds while a dialog is open in Illustrator. Close it before running the script.
 - Expand Pattern merges the art into regular paths without clipping masks (with a Margin, one clipping mask crops the margin). In patterns with gradients, the gradient areas become 300 ppi images.
 - Samples are made for up to 300 patterns. For the rest, hover over or click a cell to see the name.
-- When Margin is 0, the artwork extends 3 mm beyond the object on each side, so the pattern still covers it if you enlarge the object a little (except when only the dots that fit inside are placed).
+- When Margin is 0, the artwork extends 3 mm beyond the object on each side, so the pattern still covers it if you enlarge the object a little (except when shapes cut by the edge are removed).
 - Undo does not delete the .ai files. Delete them yourself if you do not need them.
 - Text frames, lines and locked objects are skipped.
 - When a group is selected, each object inside it is filled.
@@ -87,13 +88,14 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 | Item | Value |
 | --- | --- |
 | File | `jsx/frame/IdPatternFill.jsx` |
-| Version | v1.7.0 |
+| Version | v1.8.0 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-31 |
 | Last updated | 2026-12-31 |
 
 ### Update History
 
+- v1.8.0 (2026-12-31) Added Remove Shapes Cut by the Edge, which also works for the checkerboard, triangles and hexagons (it replaces Keep Overflowing Dots). Added a Reset button
 - v1.7.0 (2026-12-31) Added triangles and hexagons to the basic patterns
 - v1.6.0 (2026-12-31) Margin is now the space inside the object's edge. The former extra artwork around the object is now 3 mm, added automatically when Margin is 0
 - v1.5.0 (2026-12-31) Added previews for library and document patterns. Added horizontal lines, vertical lines and checkerboard to the basic patterns
