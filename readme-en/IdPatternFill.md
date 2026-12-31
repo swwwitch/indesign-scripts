@@ -111,6 +111,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-31 |
 | Last updated | 2027-01-01 |
+| Article | https://note.com/dtp_tranist/n/n54b80dd07f97 |
 
 ### Update History
 

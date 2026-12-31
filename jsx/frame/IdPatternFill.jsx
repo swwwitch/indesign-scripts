@@ -22,6 +22,7 @@ X-com.swwwitch-Script-Name=IdPatternFill
 X-com.swwwitch-Updated=2027-01-01
 X-com.swwwitch-README-JA=https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdPatternFill.md
 X-com.swwwitch-README-EN=https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdPatternFill.md
+X-com.swwwitch-Article-URL=https://note.com/dtp_tranist/n/n54b80dd07f97
 X-com.swwwitch-Source-URL=https://github.com/swwwitch/indesign-scripts/blob/main/jsx/frame/IdPatternFill.jsx
 Description-BEGIN
 [ja]
@@ -84,6 +85,7 @@ var SCRIPT_META_COPY = {
     "X-com.swwwitch-Updated": "2027-01-01",
     "X-com.swwwitch-README-JA": "https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdPatternFill.md",
     "X-com.swwwitch-README-EN": "https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdPatternFill.md",
+    "X-com.swwwitch-Article-URL": "https://note.com/dtp_tranist/n/n54b80dd07f97",
     "X-com.swwwitch-Source-URL": "https://github.com/swwwitch/indesign-scripts/blob/main/jsx/frame/IdPatternFill.jsx"
 };
 

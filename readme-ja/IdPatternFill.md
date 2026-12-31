@@ -111,6 +111,7 @@ InDesign で選択したオブジェクトの中に、パターンの .ai ファ
 | 作者 | Masahiro Takano (@swwwitch) |
 | 初回リリース | 2026-12-31 |
 | 最終更新 | 2027-01-01 |
+| 紹介記事 | https://note.com/dtp_tranist/n/n54b80dd07f97 |
 
 ### 更新履歴
 

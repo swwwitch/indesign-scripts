@@ -236,7 +236,7 @@ https://github.com/swwwitch/indesign-scripts/blob/main/jsx/frame/IdSetImageScale
 
 https://github.com/swwwitch/indesign-scripts/blob/main/jsx/frame/IdPatternFill.jsx
 
-詳細：[README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdPatternFill.md)
+詳細：[README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdPatternFill.md)／[note記事](https://note.com/dtp_tranist/n/n54b80dd07f97)
 
 ### アンカー付きグラフィックフレームの幅・サイズ・縮尺を一括調整
 

@@ -89,7 +89,7 @@ Pick a pattern from the basic dots, lines, checkerboard, gingham, triangles, hex
 
 https://github.com/swwwitch/indesign-scripts/blob/main/jsx/frame/IdPatternFill.jsx
 
-Details: [README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdPatternFill.md)
+Details: [README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdPatternFill.md) / [Article on note (Japanese)](https://note.com/dtp_tranist/n/n54b80dd07f97)
 
 ## Credits
 
