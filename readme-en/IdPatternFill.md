@@ -13,12 +13,12 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 ### Features
 
 - Three kinds of sources
-  - Basic patterns: dots (grid, staggered, brick by row, brick by column, hexagon, random) and diagonal lines (rising or falling), with size, pitch and color
+  - Basic patterns: dots (grid, staggered, brick by row, brick by column, hexagon, random) diagonal lines (rising or falling), horizontal lines, vertical lines and checkerboard, with size, pitch and color
   - Libraries: the pattern libraries bundled with Illustrator, including the classic ones
   - Pattern swatches of documents open in Illustrator
 - Only dots that fit inside the object's shape are placed, so none are cut off at the edge (you can also keep overflowing dots)
 - Click a sample to choose a pattern
-- Dots and diagonal lines are previewed in the dialog, inside the selected object's shape
+- Patterns are previewed in the dialog, inside the selected object's shape
 - Set the scale, angle and outer margin
 - Optionally expand the pattern to regular paths
 - Fill several objects at once (one .ai file is made for each object, at its size)
@@ -37,8 +37,8 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 
 #### Basic Pattern Settings (when the source is Basic Patterns)
 
-- Size: dot diameter or line width. If it exceeds the pitch, the pitch grows to match
-- Horizontal pitch: distance between the centers of neighboring dots or lines. Lines use this value only
+- Diameter / Width / Square side: size of the dots, lines or checkerboard squares (the label follows the selected pattern). If a diameter or width exceeds the pitch, the pitch grows to match
+- Horizontal pitch: distance between the centers of neighboring dots or lines. Lines use this value only; the checkerboard does not use it
 - Vertical pitch: center-to-center distance between dots above and below. With Link on, it equals the horizontal pitch. In the hexagonal layout, rows are about 87% of this apart
 - Color: a swatch of the InDesign document (CMYK or RGB). Spot colors are converted to their CMYK or RGB values
 
@@ -55,19 +55,20 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 - Scale: scales only the pattern (1-1000%). Not used for the basic patterns
 - Angle: rotates only the pattern. For a rotated object, the angle is relative to the object. For diagonal lines it is added to their 45 degrees. Not used by Dots (Random)
 - Outer margin: makes the artwork larger than the object, so the pattern still covers it if you enlarge the object a little. For dots, it is used only with Keep Overflowing Dots
-- Expand Pattern: saves the pattern fill (strokes for the diagonal lines) as regular paths. You can edit each shape in Illustrator, but it is no longer a pattern fill. Dots are always regular paths (circles)
+- Expand Pattern: saves the pattern fill (strokes for the basic lines) as regular paths. You can edit each shape in Illustrator, but it is no longer a pattern fill. Dots and checkerboards are always regular paths
 - Replace Existing Content: when on (default), images and other content in the objects are removed and replaced with the pattern. When off, objects that already have content are skipped
 
 ### Notes and limitations
 
 - The .ai files are saved in a "Links" folder next to the InDesign document (created if missing). Existing files are never overwritten.
 - File names use only letters, digits and hyphens: "document-pattern-01.ai". Other characters in the document name, such as Japanese, are dropped; if nothing is left, the name is "pattern-01.ai".
-- A sample shows an area of about 42 mm square at 100%. It does not reflect the scale and angle. Samples of diagonal lines are schematic: they show only the width-to-pitch ratio and the color. Samples of dots reflect every setting except the offset and overflow.
+- A sample shows an area of about 42 mm square at 100%. It does not reflect the scale and angle. Samples of lines (width-to-pitch ratio and color) and the checkerboard (color only) are schematic. Samples of dots reflect every setting except the offset and overflow.
 - Library samples are made in Illustrator the first time you choose the library and kept in `~/Library/Application Support/IdPatternFill/samples`, so they appear at once from then on.
-- The preview is for the basic patterns (dots and lines) only. With several objects selected, it shows the first one, before rotation and flipping.
+- With several objects selected, the preview shows the first one, before rotation and flipping.
 - When the pattern is too fine to see as a whole, the preview enlarges the center. Exact dot positions (or the arrangement, for random) may then differ from the result.
+- For patterns from libraries and documents, the preview scales an image made when the source was loaded. It ignores the angle, and the pattern may start at a different position. Click Update to render the preview in Illustrator exactly as it will be placed (the dialog closes and reopens).
 - Dots are arranged around the object's center so that as many as possible fit (above 10,000 dots, one is simply placed at the center).
-- The limit is about 50,000 dots per object (10,000 for random).
+- The limit is about 50,000 dots or checkerboard squares per object (10,000 for random).
 - Corner options such as rounded corners are taken into account for rectangles only. On other shapes, dots may be cut off at such corners.
 - Changing the object's shape or size after placing does not rearrange the dots. Run the script again.
 - When the color is RGB, the .ai of a basic pattern is an RGB document.
@@ -85,13 +86,14 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 | Item | Value |
 | --- | --- |
 | File | `jsx/frame/IdPatternFill.jsx` |
-| Version | v1.4.0 |
+| Version | v1.5.0 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-31 |
 | Last updated | 2026-12-31 |
 
 ### Update History
 
+- v1.5.0 (2026-12-31) Added previews for library and document patterns. Added horizontal lines, vertical lines and checkerboard to the basic patterns
 - v1.4.0 (2026-12-31) Added a preview for dots and diagonal lines
 - v1.3.1 (2026-12-31) When the size exceeds the pitch, the pitch now grows to match
 - v1.3.0 (2026-12-31) Replaced the confirmation alert with a Replace Existing Content checkbox in the dialog
