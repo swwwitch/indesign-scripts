@@ -15,7 +15,7 @@ Name=選択したオブジェクトに Illustrator のパターンを貼り込�
 Name[en]=Fill the selected objects with an Illustrator pattern
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.10.0
+Version=1.11.0
 Release-Date=2026-12-31
 Tags=frame,フレーム
 X-com.swwwitch-Script-Name=IdPatternFill
@@ -76,7 +76,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.10.0",
+    "Version": "1.11.0",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-12-31",
     "Name": "選択したオブジェクトに Illustrator のパターンを貼り込む",
@@ -158,6 +158,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     var FILL_TIMEOUT_BASE_SECONDS = 60;   /* .ai の作成を待つ上限（基本）/ base time limit for making the files */
     var FILL_TIMEOUT_PER_ITEM_SECONDS = 30; /* .ai の作成を待つ上限（1つごとに足す）/ added per object */
     var POLL_INTERVAL_MS = 100;
+    var MAX_ATTEMPTS = 5;                 /* Illustrator の処理がたまたま失敗したときに、やり直す回数の上限 / attempts when Illustrator fails by chance */
+    var BUSY_ERROR_PATTERN = /TNAC|MRAP|Target layer cannot be modified/; /* 正しい操作でもときどき出るエラー / errors that valid operations raise now and then */
     var MAX_DOT_COUNT = 50000;            /* ドットの数の上限（オブジェクト1つあたり）/ upper limit of dots per object */
     var MAX_RANDOM_DOT_COUNT = 10000;     /* ランダムのドットの数の上限。1つにつき何度も位置を試すので少なめ / lower for random, which tries many positions */
     var LIGHT_TONE_RATIO = 0.5;           /* ギンガムチェックの薄いマスの濃さ / tone of the light squares of the gingham */
@@ -1213,8 +1215,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 en: "Space between the object's edge and the pattern. The pattern fills the shape moved inward by this width"
             },
             expandsPattern: {
-                ja: "パターンの塗り（基本パターンの線は、線の設定）を、通常のパスに変換して保存します。Illustrator で柄を1つずつ編集できますが、パターンの塗りには戻せません。線以外の基本パターンは、［パターンスウォッチにする］がオフなら、いつも通常のパスです",
-                en: "Saves the pattern fill (strokes for the basic lines) as regular paths. You can edit each shape in Illustrator, but it is no longer a pattern fill. Basic patterns other than lines are always regular paths unless made into a pattern swatch"
+                ja: "柄を、通常のパスに変換して保存します。オブジェクトの形からはみ出した分は［パスファインダー］の［切り抜き］で切り取るので、クリッピングマスクは付かず、パスも重なりません。Illustrator で柄を1つずつ編集できますが、パターンの塗りや線の設定には戻せません。あとでオブジェクトを広げると、広げた分には柄が付きません",
+                en: "Saves the pattern as regular paths. Pathfinder Crop cuts off everything outside the object's shape, so there is no clipping mask and no paths overlap. You can edit each shape in Illustrator, but it is no longer a pattern fill or strokes. If you enlarge the object later, the added area stays empty"
             },
             makesSwatch: {
                 ja: "図形を並べる代わりに、くり返しの1つ分をパターンスウォッチに登録し、その柄で塗った .ai を作ります。Illustrator で開くと、柄をパターンとして編集できます。縁にかかる図形は、縁で切れます。ドット（ランダムを除く。［大きさのゆらぎ］は0%）、線、市松模様、ギンガムチェックで使えます",
@@ -4603,7 +4605,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             var cutsShapes = isBasic && cutsShapesAtEdges(basicPattern, getEdgeFit(), angle);
             fitRowGroup.enabled = isBasic && canFitEdges(basicPattern, angle);
             fitCheckbox.enabled = isBasic && !isLine && !cutsShapes && !isSwatch;
-            expandCheckbox.enabled = !isBasic || (isLine && !isSwatch);
+            expandCheckbox.enabled = !isSwatch;
             swatchCheckbox.enabled = canSwatch;
             redrawSteppersIn(basicPanel);
             redrawSteppersIn(dotPanel);
@@ -4950,9 +4952,10 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      * @param {Object} job - 関数に渡す引数
      * @param {number} timeoutSeconds - 待つ上限（秒）
      * @param {Function} onWait - 待っている間に呼ぶ関数（経過秒数を渡す）
+     * @param {number} [attempt] - 何回目か（省けば1回目）
      * @returns {Object|null} 戻り値
      */
-    function runInIllustrator(illustratorTarget, workerFunction, workerName, job, timeoutSeconds, onWait) {
+    function runInIllustrator(illustratorTarget, workerFunction, workerName, job, timeoutSeconds, onWait, attempt) {
         var response = { body: null, error: "" };
         var message = new BridgeTalk();
         message.target = illustratorTarget;
@@ -4991,6 +4994,9 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         if (result.error === "source-changed") {
             alert(getLabel("alert.sourceChanged"));
             return null;
+        }
+        if (BUSY_ERROR_PATTERN.test(result.error) && (attempt || 1) < MAX_ATTEMPTS) {
+            return runInIllustrator(illustratorTarget, workerFunction, workerName, job, timeoutSeconds, onWait, (attempt || 1) + 1);
         }
         if (result.error) {
             alert(getLabel("alert.illustratorFailed", { message: result.error }));
@@ -5209,7 +5215,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 if (job.scale !== 100) rectangle.resize(job.scale, job.scale, false, true, false, false, 100, Transformation.CENTER);
                 if (job.angle !== 0) rectangle.rotate(job.angle, false, true, false, false, Transformation.CENTER);
                 if (job.expands) expandArtInIllustrator(patternDocument);
-                if (item.clipMargin) clipArtInIllustrator(patternDocument, item.clipContours, item.clipMargin);
+                if (item.clipContours) clipArtInIllustrator(patternDocument, item.clipContours, item.clipMargin, item.crops);
 
                 if (job.captureResolution) {
                     var captureOptions = new ImageCaptureOptions();
@@ -5284,15 +5290,32 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         /* @@bundle-end@@ */
     }
 
-    /* 作業中の新規ドキュメントの中身を、オブジェクトの形を内側に縮めた形でクリッピングマスクにする。
-       縮めるのは［パスのオフセット］の効果（角は丸め）を分割して行う。輪郭はアートボードの中心が原点、Y は上が正
-       Clips the art of the throwaway document with the object's outline moved inward, using an expanded Offset Path effect with
-       round joins. The contours are centered on the artboard, with Y pointing up */
-    function clipArtInIllustrator(targetDocument, contours, margin) {
+    /* 作業中の新規ドキュメントの中身を、オブジェクトの形で切り抜く。margin があれば［パスのオフセット］の効果（角は丸め）で内側に縮め、分割する。
+       crops なら、形のパスを最前面に置いたグループに［パスファインダー］の［切り抜き］の効果を掛けてアピアランスを分割し、はみ出しも重なりもない
+       通常のパスにする（isPre がないと、効果がグループの「内容」より下に入り、切り抜かれない。残った塗りも線もないパスと、縁に残った幅 0.01pt 以下のパスは消す）。
+       画像は切り抜けないので、含むときと、crops でないときは、クリッピングマスクにする。輪郭はアートボードの中心が原点、Y は上が正
+       Crops the art of the throwaway document with the object's outline, moved inward by an expanded Offset Path effect if there is a margin.
+       With crops, a Pathfinder Crop effect on a group with the outline on top is expanded into regular paths that neither overflow nor overlap
+       (it needs isPre to work on the contents; unpainted leftovers and slivers up to 0.01 pt wide are removed). Images cannot be cropped that way, so art with images,
+       and any art without crops, gets a clipping mask. The contours are centered on the artboard, with Y pointing up */
+    function clipArtInIllustrator(targetDocument, contours, margin, crops) {
         var artboardRect = targetDocument.artboards[0].artboardRect;
         var centerX = (artboardRect[0] + artboardRect[2]) / 2;
         var centerY = (artboardRect[1] + artboardRect[3]) / 2;
         function toArtboard(point) { return [centerX + point[0], centerY + point[1]]; }
+        function removeUnpaintedPaths(group) {
+            for (var i = group.pageItems.length - 1; i >= 0; i--) {
+                var item = group.pageItems[i];
+                if (item.typename === "GroupItem") {
+                    removeUnpaintedPaths(item);
+                    if (item.pageItems.length === 0) item.remove();
+                } else if (item.typename === "PathItem" || item.typename === "CompoundPathItem") {
+                    var stylePath = item.typename === "PathItem" ? item : item.pathItems[0];
+                    var isSliver = item.typename === "PathItem" && !item.stroked && Math.abs(item.area) * 2 <= item.length * 0.01;
+                    if (!stylePath || (!stylePath.filled && !stylePath.stroked) || isSliver) item.remove();
+                }
+            }
+        }
         app.activeDocument = targetDocument;
         targetDocument.selection = null;
         targetDocument.layers[0].hasSelectedArtwork = true;
@@ -5314,16 +5337,30 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             contourPath.filled = true;
             contourPath.stroked = false;
         }
-        outline.applyEffect("<LiveEffect name='Adobe Offset Path'><Dict data='R mlim 4 R ofst " + (-margin) + " I jntp 0 '/></LiveEffect>");
-        targetDocument.selection = [outline];
-        app.redraw();
-        app.executeMenuCommand("expandStyle");
-        app.executeMenuCommand("compoundPath");
-        var clipPath = targetDocument.selection[0];
-        while (clipPath.typename === "GroupItem") clipPath = clipPath.pageItems[0];
+        var clipPath = outline;
+        if (margin > 0) {
+            outline.applyEffect("<LiveEffect name='Adobe Offset Path'><Dict data='R mlim 4 R ofst " + (-margin) + " I jntp 0 '/></LiveEffect>");
+            targetDocument.selection = [outline];
+            app.redraw();
+            app.executeMenuCommand("expandStyle");
+            app.executeMenuCommand("compoundPath");
+            clipPath = targetDocument.selection[0];
+            while (clipPath.typename === "GroupItem") clipPath = clipPath.pageItems[0];
+        }
         clipPath.move(targetDocument.layers[0], ElementPlacement.PLACEATBEGINNING);
         targetDocument.selection = [clipPath, artGroup];
-        app.executeMenuCommand("makeMask");
+        if (crops && targetDocument.rasterItems.length === 0) {
+            app.executeMenuCommand("group");
+            var cropGroup = targetDocument.selection[0];
+            cropGroup.applyEffect("<LiveEffect name='Adobe Pathfinder' isPre='1'><Dict data='I Command 9 B ConvertCustom 1 B ExtractUnpainted 1 R Precision 10 B RemovePoints 1 '/></LiveEffect>");
+            targetDocument.selection = [cropGroup];
+            app.redraw();
+            app.executeMenuCommand("expandStyle");
+            targetDocument.selection = null;
+            removeUnpaintedPaths(targetDocument.layers[0]);
+        } else {
+            app.executeMenuCommand("makeMask");
+        }
         targetDocument.selection = null;
         /* @@bundle-end@@ */
     }
@@ -5338,7 +5375,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         try {
             for (var i = 0; i < job.items.length; i++) {
                 dotDocument = app.open(new File(job.items[i].pdfPath));
-                if (job.items[i].clipMargin) clipArtInIllustrator(dotDocument, job.items[i].clipContours, job.items[i].clipMargin);
+                if (job.items[i].clipContours) clipArtInIllustrator(dotDocument, job.items[i].clipContours, job.items[i].clipMargin, job.items[i].crops);
                 var saveOptions = new IllustratorSaveOptions();
                 saveOptions.pdfCompatible = true;
                 dotDocument.saveAs(new File(job.items[i].path), saveOptions);
@@ -5413,7 +5450,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                     rowPath.strokeDashes = [];
                 }
                 if (job.expands) expandArtInIllustrator(lineDocument);
-                if (item.clipMargin) clipArtInIllustrator(lineDocument, item.clipContours, item.clipMargin);
+                if (item.clipContours) clipArtInIllustrator(lineDocument, item.clipContours, item.clipMargin, item.crops);
                 var saveOptions = new IllustratorSaveOptions();
                 saveOptions.pdfCompatible = true;
                 lineDocument.saveAs(new File(item.path), saveOptions);
@@ -5531,7 +5568,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 rectangle.translate((centerX + tile.offset[0] - tile.width / 2) % tile.width, (centerY + tile.offset[1] - tile.height / 2) % tile.height,
                     false, true, false, false);
                 if (tile.angle !== 0) rectangle.rotate(tile.angle, false, true, false, false, Transformation.CENTER);
-                if (item.clipMargin) clipArtInIllustrator(patternDocument, item.clipContours, item.clipMargin);
+                if (item.clipContours) clipArtInIllustrator(patternDocument, item.clipContours, item.clipMargin, item.crops);
                 var saveOptions = new IllustratorSaveOptions();
                 saveOptions.pdfCompatible = true;
                 patternDocument.saveAs(new File(item.path), saveOptions);
@@ -5846,7 +5883,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         for (var i = 0; i < targetFrames.length; i++) {
             var area = createOverflowArea(getFrameSize(targetFrames[i]), settings);
             var item = { width: area.width, height: area.height, path: patternFiles[i].fsName };
-            addClipping(item, targetFrames[i], settings);
+            addClipping(item, targetFrames[i], settings, expandsToPaths(basicPattern, settings));
             if (makesSwatch) {
                 item.tile = computeSwatchTile(basicPattern, settings, getFrameSize(targetFrames[i]));
             } else if (basicPattern) {
@@ -5972,16 +6009,28 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     }
 
     /**
-     * マージンがあるとき、Illustrator で柄を切り抜くための形を items の1つに足す
+     * パターンを通常のパスに変換するか（パターンスウォッチにするときは変換しない）
+     * @param {Object|null} basicPattern - BASIC_PATTERNS の1つ。ライブラリ・ドキュメントの柄は null
+     * @param {FillSettings} settings - 設定
+     * @returns {boolean} 変換するなら true
+     */
+    function expandsToPaths(basicPattern, settings) {
+        return settings.expandsPattern && !(basicPattern && usesSwatch(basicPattern, settings));
+    }
+
+    /**
+     * マージンがあるときと、通常のパスに変換するときに、Illustrator で柄を切り抜くための形を items の1つに足す
      * @param {Object} item - Illustrator に渡す引数の items の1つ
      * @param {PageItem} frame - 対象
      * @param {FillSettings} settings - 設定
+     * @param {boolean} crops - クリッピングマスクではなく、パスそのものを切り抜くなら true
      * @returns {void}
      */
-    function addClipping(item, frame, settings) {
-        if (!(settings.marginMm > 0)) return;
+    function addClipping(item, frame, settings, crops) {
+        if (!(settings.marginMm > 0) && !crops) return;
         item.clipMargin = settings.marginMm * MM_TO_PT;
         item.clipContours = readFrameShape(frame).contours;
+        item.crops = crops;
     }
 
     /**
@@ -6166,6 +6215,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         var areaPerPolygon = isSquare ? size * size * (basicPattern.shape === "gingham" ? 4 / 3 : 2) : pitch * pitch * HEXAGON_ROW_RATIO;
         var tooManyKey = isDot ? "alert.tooManyDots" : (isSquare ? "alert.tooManySquares" : "alert.tooManyShapes");
         var keepsCut = keepsCutShapes(basicPattern, settings);
+        var expands = expandsToPaths(basicPattern, settings);
         var shapes = [];
         var layouts = []; /* ドットでは並べ方、多角形ではフィット / dot layouts, or the fits of the polygons */
         for (var i = 0; i < targetFrames.length; i++) {
@@ -6206,7 +6256,9 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                         return null;
                     }
                     var item = { pdfPath: pdfFile.fsName, path: patternFiles[k].fsName };
-                    if (keepsCut) addClipping(item, targetFrames[k], settings);
+                    /* 薄いマスは濃いマスの下へ伸ばしてあるので、ギンガムチェックは、はみ出しがなくても重なっている
+                       light gingham squares reach under the solid ones even when nothing is cut */
+                    if (keepsCut || (expands && basicPattern.shape === "gingham")) addClipping(item, targetFrames[k], settings, expands);
                     items.push(item);
                 }
                 var timeoutSeconds = FILL_TIMEOUT_BASE_SECONDS + FILL_TIMEOUT_PER_ITEM_SECONDS * items.length;
