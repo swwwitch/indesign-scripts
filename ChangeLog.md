@@ -1,5 +1,11 @@
 # Change Log
 
+## 20261231
+
+### 新規追加
+
+- [選択したオブジェクトに Illustrator のパターンを貼り込む](readme-ja/IdPatternFill.md)（v1.0.0）
+
 ## 20261230
 
 ### 機能追加

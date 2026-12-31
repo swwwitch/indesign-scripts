@@ -230,6 +230,14 @@ https://github.com/swwwitch/indesign-scripts/blob/main/jsx/frame/IdSetImageScale
 
 詳細：[README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdSetImageScale.md)／[note記事](https://note.com/dtp_tranist/n/n91c6a628b7ed)
 
+### 選択したオブジェクトに Illustrator のパターンを貼り込む
+
+Illustrator で開いているドキュメントのパターンスウォッチを選び、選択したオブジェクトの大きさに塗った .ai を作って、オブジェクトの中にリンクで配置します。拡大・縮小率、角度、外側の余白を指定できます。
+
+https://github.com/swwwitch/indesign-scripts/blob/main/jsx/frame/IdPatternFill.jsx
+
+詳細：[README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdPatternFill.md)
+
 ### アンカー付きグラフィックフレームの幅・サイズ・縮尺を一括調整
 
 テキストにアンカーされたグラフィックフレームを集め、フレーム幅・フレームサイズ・画像の縮尺率をまとめて調整します。

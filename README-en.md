@@ -83,6 +83,14 @@ https://github.com/swwwitch/indesign-scripts/blob/main/jsx/frame/IdSetImageScale
 
 Details: [README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdSetImageScale.md) / [Article on note (Japanese)](https://note.com/dtp_tranist/n/n91c6a628b7ed)
 
+### Fill the selected objects with an Illustrator pattern
+
+Pick a pattern swatch from a document open in Illustrator; the script makes an .ai file filled with it at the size of each selected object and places it inside the object as a link. You can set the scale, angle and outer margin.
+
+https://github.com/swwwitch/indesign-scripts/blob/main/jsx/frame/IdPatternFill.jsx
+
+Details: [README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdPatternFill.md)
+
 ## Credits
 
 - The script name, version and "DTP Transit" shown at the bottom of dialogs and palettes use glyphs from [Sigi pixel font](https://github.com/rsms/sigi-pixel-font) by Rasmus Andersson (Sigi 7px Regular, CC0), in the shared VersionFooter part. Lowercase letters, which Sigi does not have, were drawn to match
