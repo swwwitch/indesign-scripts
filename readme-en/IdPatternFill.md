@@ -55,6 +55,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 - Angle: rotates only the pattern. For a rotated object, the angle is relative to the object. For diagonal lines it is added to their 45 degrees. Not used by Dots (Random)
 - Outer margin: makes the artwork larger than the object, so the pattern still covers it if you enlarge the object a little. For dots, it is used only with Keep Overflowing Dots
 - Expand Pattern: saves the pattern fill (strokes for the diagonal lines) as regular paths. You can edit each shape in Illustrator, but it is no longer a pattern fill. Dots are always regular paths (circles)
+- Replace Existing Content: when on (default), images and other content in the objects are removed and replaced with the pattern. When off, objects that already have content are skipped
 
 ### Notes and limitations
 
@@ -71,7 +72,6 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 - Expand Pattern merges the art into regular paths without clipping masks. In patterns with gradients, the gradient areas become 300 ppi images.
 - Samples are made for up to 300 patterns. For the rest, hover over or click a cell to see the name.
 - Undo does not delete the .ai files. Delete them yourself if you do not need them.
-- If an object already has content, the script asks before replacing it.
 - Text frames, lines and locked objects are skipped.
 - When a group is selected, each object inside it is filled.
 - The script does not create new patterns. Make them in Illustrator with Object > Pattern > Make.
@@ -82,13 +82,14 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 | Item | Value |
 | --- | --- |
 | File | `jsx/frame/IdPatternFill.jsx` |
-| Version | v1.2.0 |
+| Version | v1.3.0 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-31 |
 | Last updated | 2026-12-31 |
 
 ### Update History
 
+- v1.3.0 (2026-12-31) Replaced the confirmation alert with a Replace Existing Content checkbox in the dialog
 - v1.2.0 (2026-12-31) Added brick (row and column), hexagon and random layouts for dots, and placed only the dots that fit inside the object's shape. Added vertical pitch, size jitter, density and offset
 - v1.1.0 (2026-12-31) Added Source, with basic patterns (dots and diagonal lines) and the pattern libraries bundled with Illustrator. Added Expand Pattern
 - v1.0.0 (2026-12-31) First release

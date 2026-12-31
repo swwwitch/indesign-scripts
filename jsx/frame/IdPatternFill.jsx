@@ -15,7 +15,7 @@ Name=選択したオブジェクトに Illustrator のパターンを貼り込�
 Name[en]=Fill the selected objects with an Illustrator pattern
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.2.0
+Version=1.3.0
 Release-Date=2026-12-31
 Tags=frame,フレーム
 X-com.swwwitch-Script-Name=IdPatternFill
@@ -76,7 +76,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.2.0",
+    "Version": "1.3.0",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-12-31",
     "Name": "選択したオブジェクトに Illustrator のパターンを貼り込む",
@@ -130,6 +130,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     var DEFAULT_OFFSET_MM = 0;            /* ドットを収める形のオフセットの初期値（mm）/ default offset of the shape that holds the dots (mm) */
     var DEFAULT_KEEPS_OVERFLOW = false;   /* ［はみ出すドットも残す］の初期値 / Keep Overflowing Dots is off by default */
     var DEFAULT_EXPANDS_PATTERN = false;  /* ［パターンを拡張］の初期値 / Expand Pattern is off by default */
+    var DEFAULT_REPLACES_CONTENT = true;  /* ［入っている画像などを置き換える］の初期値 / Replace Existing Content is on by default */
     var DEFAULT_COLOR_NAME = "Black";     /* 基本パターンのカラーの初期値（スウォッチ名）/ default swatch for the basic patterns */
     var DEFAULT_MARGIN_MM = 3;            /* オブジェクトの外側に足す余白の初期値（mm）/ default margin around the object (mm) */
 
@@ -1128,6 +1129,10 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 ja: "上下に隣り合うドットの、中心から中心までの距離。六角形では、行の間がこの値の約87%になります",
                 en: "Center-to-center distance between dots above and below. In the hexagonal layout, rows are about 87% of this apart"
             },
+            replacesContent: {
+                ja: "オンのときは、オブジェクトに入っている画像などを消して、パターンに置き換えます。オフのときは、何か入っているオブジェクトには配置しません",
+                en: "When on, images and other content in the objects are removed and replaced with the pattern. When off, objects that already have content are skipped"
+            },
             linksPitch: { ja: "縦の間隔を、横の間隔と同じにします", en: "Keeps the vertical pitch equal to the horizontal pitch" },
             sizeJitter: {
                 ja: "ドットの大きさをばらつかせます。指定した直径から、この割合まで小さくなります",
@@ -1165,6 +1170,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         },
         checkbox: {
             expandsPattern: { ja: "パターンを拡張", en: "Expand Pattern" },
+            replacesContent: { ja: "入っている画像などを置き換える", en: "Replace Existing Content" },
             linksPitch: { ja: "連動", en: "Link" },
             keepsOverflow: { ja: "はみ出すドットも残す", en: "Keep Overflowing Dots" }
         },
@@ -1192,12 +1198,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             listing: { ja: "パターンを読み込み、見本を作っています...", en: "Reading patterns and making samples..." },
             making: { ja: "Illustrator でパターンを塗っています...（{seconds}秒）", en: "Filling with the pattern in Illustrator... ({seconds} s)" }
         },
-        confirm: {
-            replaceContent: {
-                ja: "選択したオブジェクトのうち{count}個には、すでに画像などが入っています。パターンに置き換えますか？",
-                en: "{count} of the selected objects already have content. Replace it with the pattern?"
-            }
-        },
         alert: {
             noDocument: { ja: "ドキュメントを開いてください。", en: "Please open a document." },
             unsavedDocument: {
@@ -1207,6 +1207,10 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             noTarget: {
                 ja: "長方形・楕円形・多角形などのオブジェクトを選択してください。\nテキストフレーム、直線、ロックしたオブジェクトは対象外です。",
                 en: "Please select rectangles, ellipses, polygons or other shapes.\nText frames, lines and locked objects are not supported."
+            },
+            allHaveContent: {
+                ja: "選択したオブジェクトには、すべて画像などが入っているため、何も配置していません。\n置き換えるには、［入っている画像などを置き換える］をオンにしてください。",
+                en: "Nothing was placed because all the selected objects already have content.\nTo replace it, turn on Replace Existing Content."
             },
             noIllustrator: { ja: "Illustrator が見つかりません。", en: "Illustrator was not found." },
             launchTimeout: { ja: "Illustrator を起動できませんでした。", en: "Illustrator could not be launched." },
@@ -2060,6 +2064,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      * @property {number} density - ランダムのドットの密度（％）
      * @property {number} offsetMm - ドットを収める形のオフセット（mm）
      * @property {boolean} keepsOverflow - 形からはみ出すドットも残すなら true
+     * @property {boolean} replacesContent - すでに入っている画像などを置き換えるなら true。false なら、そのオブジェクトには配置しない
      * @property {number} randomSeed - 乱数の種（保存しない。実行するたびに変える）
      * @property {string} colorName - 基本パターンのカラー（スウォッチ名）
      * @property {boolean} expandsPattern - 通常のパスに変換するなら true
@@ -2089,6 +2094,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             density: numberAt(12, DEFAULT_DENSITY),
             offsetMm: numberAt(13, DEFAULT_OFFSET_MM),
             keepsOverflow: flagAt(14, DEFAULT_KEEPS_OVERFLOW),
+            replacesContent: flagAt(15, DEFAULT_REPLACES_CONTENT),
             randomSeed: createRandomSeed()
         };
     }
@@ -2101,7 +2107,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     function saveSettings(settings) {
         app.insertLabel(SCRIPT_NAME, [settings.scale, settings.angle, settings.marginMm, settings.patternName, settings.sourceKey,
             settings.basicSizeMm, settings.basicPitchMm, settings.colorName, settings.expandsPattern,
-            settings.basicPitchYMm, settings.linksPitch, settings.sizeJitter, settings.density, settings.offsetMm, settings.keepsOverflow].join("\t"));
+            settings.basicPitchYMm, settings.linksPitch, settings.sizeJitter, settings.density, settings.offsetMm, settings.keepsOverflow,
+            settings.replacesContent].join("\t"));
     }
 
     // =========================================
@@ -3113,6 +3120,9 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         var expandCheckbox = optionsPanel.add("checkbox", undefined, getLabel("checkbox.expandsPattern"));
         expandCheckbox.value = settings.expandsPattern;
         expandCheckbox.helpTip = getLabel("tooltip.expandsPattern");
+        var replaceCheckbox = optionsPanel.add("checkbox", undefined, getLabel("checkbox.replacesContent"));
+        replaceCheckbox.value = settings.replacesContent;
+        replaceCheckbox.helpTip = getLabel("tooltip.replacesContent");
 
         var buttonRow = addButtonRow(optionsDialog);
         buttonRow.rightGroup.add("button", undefined, getLabel("button.cancel"), { name: "cancel" });
@@ -3138,6 +3148,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             settings.angle = readNumber(angleInput.text, DEFAULT_ANGLE);
             settings.marginMm = readNumber(marginInput.text, DEFAULT_MARGIN_MM);
             settings.expandsPattern = expandCheckbox.value;
+            settings.replacesContent = replaceCheckbox.value;
         }
 
         /**
@@ -4044,9 +4055,15 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         if (!fillOptions) return;
         saveSettings(fillOptions.settings);
 
-        var filledCount = 0;
-        for (var i = 0; i < targetFrames.length; i++) if (hasContent(targetFrames[i])) filledCount++;
-        if (filledCount > 0 && !confirm(getLabel("confirm.replaceContent", { count: filledCount }), true, getLabel("dialog.title"))) return;
+        if (!fillOptions.settings.replacesContent) {
+            var emptyFrames = [];
+            for (var i = 0; i < targetFrames.length; i++) if (!hasContent(targetFrames[i])) emptyFrames.push(targetFrames[i]);
+            if (emptyFrames.length === 0) {
+                alert(getLabel("alert.allHaveContent"));
+                return;
+            }
+            targetFrames = emptyFrames;
+        }
 
         var patternFiles = makePatternFiles(illustratorTarget, targetDocument, targetFrames, fillOptions, colorChoices);
         if (!patternFiles) return;
