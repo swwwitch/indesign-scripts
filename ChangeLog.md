@@ -14,6 +14,8 @@
 - [選択したオブジェクトに Illustrator のパターンを貼り込む](readme-ja/IdPatternFill.md)（v1.3.1）：直径・太さを間隔より大きくしたとき、間隔も同じ値まで広げるようにした
 - [選択したオブジェクトに Illustrator のパターンを貼り込む](readme-ja/IdPatternFill.md)（v1.4.0）：ドットと斜線のプレビューをダイアログボックスに追加
 - [選択したオブジェクトに Illustrator のパターンを貼り込む](readme-ja/IdPatternFill.md)（v1.5.0）：ライブラリとドキュメントの柄もプレビューできるようにした。基本パターンに水平線、垂直線、市松模様を追加
+- [選択したオブジェクトに Illustrator のパターンを貼り込む](readme-ja/IdPatternFill.md)（v1.6.0）：［外側の余白］を、オブジェクトの縁から内側に空けるアキに変更
+- [選択したオブジェクトに Illustrator のパターンを貼り込む](readme-ja/IdPatternFill.md)（v1.7.0）：基本パターンに三角形、六角形を追加
 
 ## 20261230
 
