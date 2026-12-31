@@ -107,13 +107,14 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 | Item | Value |
 | --- | --- |
 | File | `jsx/frame/IdPatternFill.jsx` |
-| Version | v1.12.0 |
+| Version | v1.12.1 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-31 |
 | Last updated | 2027-01-01 |
 
 ### Update History
 
+- v1.12.1 (2027-01-01) The dropdown menus now show a thin rule between groups instead of a blank row
 - v1.12.0 (2027-01-01) Added octagons to the basic patterns. Fit to edges now keeps the proportions of squares, triangles and hexagons as close as possible to the original
 - v1.11.1 (2027-01-01) Unified the wording for "pattern" in the Japanese dialog (no change to the English dialog)
 - v1.11.0 (2027-01-01) Expand Pattern now cuts off overflow and overlaps with Pathfinder Crop, and works with every basic pattern. The script now retries when Illustrator fails by chance
