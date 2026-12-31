@@ -43,7 +43,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 - Vertical gap: blank space between dots above and below. With Link on, it equals the horizontal gap. In the hexagonal layout, equal values give the same gap in every direction
 - Fit to edges: adjusts the pattern slightly so that it ends evenly at all four edges (inside the margin, if any). Not available for slanted patterns (diagonal lines, or angles that are not multiples of 90°) or random dots
   - Half: lines, dots, squares, triangles or hexagons are cut in half at the edges (their centers fall on the edges)
-  - Whole: they touch the edges without being cut. For the gingham, the edges fall in the middle of the blank squares, so every side looks the same
+  - Whole (default): they touch the edges without being cut. For the gingham, the edges fall in the middle of the blank squares, so every side looks the same
   - Lines keep their width and dots their diameter; only the gap changes (for lines with Same as width on, the width changes too, so that both stay equal). Other patterns are stretched slightly, shapes included
   - Half, and any fit of the gingham, ignores Remove Shapes Cut by the Edge
 - Color: a swatch of the InDesign document (CMYK or RGB). Spot colors are converted to their CMYK or RGB values. The light squares of the gingham are 50% of this color
@@ -95,13 +95,14 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 | Item | Value |
 | --- | --- |
 | File | `jsx/frame/IdPatternFill.jsx` |
-| Version | v1.9.0 |
+| Version | v1.9.1 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-31 |
 | Last updated | 2026-12-31 |
 
 ### Update History
 
+- v1.9.1 (2026-12-31) Fit to edges now defaults to Whole
 - v1.9.0 (2026-12-31) Added gingham, and the Background, Fit to edges and Same as width settings, to the basic patterns. The pitch, measured between centers, is now a gap measured between the shapes (saved values are converted)
 - v1.8.0 (2026-12-31) Added Remove Shapes Cut by the Edge, which also works for the checkerboard, triangles and hexagons (it replaces Keep Overflowing Dots). Added a Reset button
 - v1.7.0 (2026-12-31) Added triangles and hexagons to the basic patterns

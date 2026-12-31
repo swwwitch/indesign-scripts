@@ -15,7 +15,7 @@ Name=選択したオブジェクトに Illustrator のパターンを貼り込�
 Name[en]=Fill the selected objects with an Illustrator pattern
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.9.0
+Version=1.9.1
 Release-Date=2026-12-31
 Tags=frame,フレーム
 X-com.swwwitch-Script-Name=IdPatternFill
@@ -76,7 +76,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.9.0",
+    "Version": "1.9.1",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-12-31",
     "Name": "選択したオブジェクトに Illustrator のパターンを貼り込む",
@@ -133,7 +133,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     var DEFAULT_EXPANDS_PATTERN = false;  /* ［パターンを拡張］の初期値 / Expand Pattern is off by default */
     var DEFAULT_REPLACES_CONTENT = true;  /* ［入っている画像などを置き換える］の初期値 / Replace Existing Content is on by default */
     var DEFAULT_COLOR_NAME = "Black";     /* 基本パターンのカラーの初期値（スウォッチ名）/ default swatch for the basic patterns */
-    var DEFAULT_EDGE_FIT = "none";        /* 両端の扱いの初期値 / default fit to the edges */
+    var DEFAULT_EDGE_FIT = "full";        /* 両端の扱いの初期値 / default fit to the edges */
     var EDGE_FITS = ["none", "half", "full"]; /* 両端の扱い：なし、半分、ぴったり / no fit, half a shape at each edge, a whole shape at each edge */
     var DEFAULT_BACKGROUND_NAME = "";     /* 背景色の初期値（空なら変更しない）/ default background; empty leaves the fill alone */
     var NO_BACKGROUND = "<none>";         /* 背景色の［なし］を表す値 / stands for a background of None */
@@ -2184,7 +2184,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             basicSizeMm: numberAt(5, DEFAULT_BASIC_SIZE_MM),
             basicGapMm: numberAt(19, previousGap),
             colorName: savedValues[7] || DEFAULT_COLOR_NAME,
-            edgeFit: savedValues[18] || DEFAULT_EDGE_FIT,
+            /* 18番目は v1.9.0 までの値。当時の初期値「なし」は引き継がない / slot 18 is from v1.9.0, whose default "none" is not carried over */
+            edgeFit: savedValues[22] || (savedValues[18] === "half" ? "half" : DEFAULT_EDGE_FIT),
             backgroundName: savedValues[17] || DEFAULT_BACKGROUND_NAME,
             expandsPattern: flagAt(8, DEFAULT_EXPANDS_PATTERN),
             basicGapYMm: numberAt(20, numberAt(19, previousGap)),
@@ -2226,8 +2227,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         app.insertLabel(SCRIPT_NAME, [settings.scale, settings.angle, "", settings.patternName, settings.sourceKey,
             settings.basicSizeMm, "", settings.colorName, settings.expandsPattern,
             "", settings.linksPitch, settings.sizeJitter, settings.density, settings.offsetMm, settings.keepsOverflow,
-            settings.replacesContent, settings.marginMm, settings.backgroundName, settings.edgeFit,
-            settings.basicGapMm, settings.basicGapYMm, settings.matchesGap].join("\t"));
+            settings.replacesContent, settings.marginMm, settings.backgroundName, "",
+            settings.basicGapMm, settings.basicGapYMm, settings.matchesGap, settings.edgeFit].join("\t"));
     }
 
     // =========================================
