@@ -232,7 +232,7 @@ https://github.com/swwwitch/indesign-scripts/blob/main/jsx/frame/IdSetImageScale
 
 ### 選択したオブジェクトに Illustrator のパターンを貼り込む
 
-Illustrator で開いているドキュメントのパターンスウォッチを選び、選択したオブジェクトの大きさに塗った .ai を作って、オブジェクトの中にリンクで配置します。拡大・縮小率、角度、外側の余白を指定できます。
+ドット・斜線の基本パターン、Illustrator 付属のパターンライブラリ、Illustrator で開いているドキュメントのパターンスウォッチから柄を選び、選択したオブジェクトの中に .ai のリンクとして配置します。拡大・縮小率や角度の指定、通常のパスへの拡張もできます。
 
 https://github.com/swwwitch/indesign-scripts/blob/main/jsx/frame/IdPatternFill.jsx
 

@@ -85,7 +85,7 @@ Details: [README](https://github.com/swwwitch/indesign-scripts/blob/main/readme-
 
 ### Fill the selected objects with an Illustrator pattern
 
-Pick a pattern swatch from a document open in Illustrator; the script makes an .ai file filled with it at the size of each selected object and places it inside the object as a link. You can set the scale, angle and outer margin.
+Pick a pattern from the basic dots and diagonal lines, Illustrator's bundled pattern libraries, or the swatches of documents open in Illustrator, and place it inside the selected objects as a linked .ai file. You can set the scale and angle, and expand the pattern to regular paths.
 
 https://github.com/swwwitch/indesign-scripts/blob/main/jsx/frame/IdPatternFill.jsx
 

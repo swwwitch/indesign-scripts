@@ -15,7 +15,7 @@ Name=選択したオブジェクトに Illustrator のパターンを貼り込�
 Name[en]=Fill the selected objects with an Illustrator pattern
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.0.0
+Version=1.1.0
 Release-Date=2026-12-31
 Tags=frame,フレーム
 X-com.swwwitch-Script-Name=IdPatternFill
@@ -25,9 +25,9 @@ X-com.swwwitch-README-EN=https://github.com/swwwitch/indesign-scripts/blob/main/
 X-com.swwwitch-Source-URL=https://github.com/swwwitch/indesign-scripts/blob/main/jsx/frame/IdPatternFill.jsx
 Description-BEGIN
 [ja]
-Illustrator で開いているドキュメントのパターンスウォッチを選び、選択したオブジェクトの大きさに塗った .ai を作って、オブジェクトの中にリンクで配置します。
+ドット・斜線の基本パターン、Illustrator 付属のパターンライブラリ、Illustrator で開いているドキュメントのパターンスウォッチから柄を選び、選択したオブジェクトの中に .ai のリンクとして配置します。
 [en]
-Pick a pattern swatch from a document open in Illustrator; the script makes an .ai file filled with it at the size of each selected object and places it inside the object as a link.
+Pick a pattern from the basic dots and diagonal lines, Illustrator's bundled pattern libraries, or the swatches of documents open in Illustrator, and place it inside the selected objects as a linked .ai file.
 Description-END
 SCRIPTMETA-END
 */
@@ -76,7 +76,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.0.0",
+    "Version": "1.1.0",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-12-31",
     "Name": "選択したオブジェクトに Illustrator のパターンを貼り込む",
@@ -122,6 +122,10 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     var PATTERN_FOLDER_NAME = "Links";    /* .ai の保存先。ドキュメントと同じ階層に作る / folder for the .ai files, next to the document */
     var DEFAULT_SCALE = 100;              /* 拡大・縮小率の初期値（％）/ default scale (%) */
     var DEFAULT_ANGLE = 0;                /* 角度の初期値（°）/ default angle (degrees) */
+    var DEFAULT_BASIC_SIZE_MM = 1;        /* 基本パターンのドットの直径・斜線の太さの初期値（mm）/ default dot diameter and line width (mm) */
+    var DEFAULT_BASIC_PITCH_MM = 3;       /* 基本パターンの間隔の初期値（中心から中心まで、mm）/ default pitch, center to center (mm) */
+    var DEFAULT_EXPANDS_PATTERN = false;  /* ［パターンを拡張］の初期値 / Expand Pattern is off by default */
+    var DEFAULT_COLOR_NAME = "Black";     /* 基本パターンのカラーの初期値（スウォッチ名）/ default swatch for the basic patterns */
     var DEFAULT_MARGIN_MM = 3;            /* オブジェクトの外側に足す余白の初期値（mm）/ default margin around the object (mm) */
 
     // =========================================
@@ -137,6 +141,16 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     var FILL_TIMEOUT_BASE_SECONDS = 60;   /* .ai の作成を待つ上限（基本）/ base time limit for making the files */
     var FILL_TIMEOUT_PER_ITEM_SECONDS = 30; /* .ai の作成を待つ上限（1つごとに足す）/ added per object */
     var POLL_INTERVAL_MS = 100;
+    var RELOAD_RESULT = 2;                /* ダイアログの戻り値：参照元を読み込んでから開き直す / dialog result: load the source, then reopen */
+    /* 付属のパターンライブラリの場所（Illustrator のプリセットの言語フォルダーからの相対パス）/ bundled pattern libraries, relative to the presets' language folder */
+    var LIBRARY_SUBPATHS = ["スウォッチ/パターン", "Swatches/Patterns"];
+    /* 基本パターン。baseAngle は並べる向き（°）で、［角度］はこれに足す / basic patterns; the Angle option is added to baseAngle */
+    var BASIC_PATTERNS = [
+        { key: "dotGrid", shape: "dot", baseAngle: 0 },
+        { key: "dotStaggered", shape: "dot", baseAngle: 45 },
+        { key: "lineRising", shape: "line", baseAngle: 45 },
+        { key: "lineFalling", shape: "line", baseAngle: -45 }
+    ];
 
     // =========================================
     // レイアウト / Layout
@@ -148,6 +162,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     var SAMPLE_ROWS = 3;                  /* 一度に見える行数。多いときはスクロール / visible rows; scrolls when there are more */
     var SAMPLE_SCROLLBAR_WIDTH = 16;
     var FIELD_LABEL_WIDTH = 110;
+    var COLOR_LIST_WIDTH = 190;
     var PROGRESS_WIDTH = 320;
 
     // UIレイアウト（再利用パーツ） / UI layout (reusable)
@@ -1065,21 +1080,35 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             title: { ja: "パターンの貼り込み", en: "Pattern Fill" }
         },
         panel: {
-            pattern: { ja: "Illustrator のパターン", en: "Illustrator Pattern" },
+            pattern: { ja: "パターン", en: "Pattern" },
+            basic: { ja: "基本パターンの設定", en: "Basic Pattern Settings" },
             options: { ja: "オプション", en: "Options" }
         },
         fieldLabel: {
-            sourceDocument: { ja: "ドキュメント", en: "Document" },
+            source: { ja: "参照元", en: "Source" },
+            basicSize: { ja: "直径・太さ", en: "Size" },
+            basicPitch: { ja: "間隔", en: "Pitch" },
+            basicColor: { ja: "カラー", en: "Color" },
             scale: { ja: "拡大・縮小率", en: "Scale" },
             angle: { ja: "角度", en: "Angle" },
             margin: { ja: "外側の余白", en: "Outer margin" },
             patternName: { ja: "パターン", en: "Pattern" }
         },
         tooltip: {
-            sourceDocument: { ja: "Illustrator で開いているドキュメント", en: "Documents open in Illustrator" },
+            source: {
+                ja: "基本パターン、Illustrator 付属のパターンライブラリ、Illustrator で開いているドキュメントから選びます",
+                en: "Basic patterns, Illustrator's bundled pattern libraries, or documents open in Illustrator"
+            },
+            basicSize: { ja: "ドットの直径、または斜線の太さ", en: "Dot diameter or line width" },
+            basicPitch: { ja: "ドット・斜線の中心から、隣の中心までの距離", en: "Distance between the centers of neighboring dots or lines" },
+            basicColor: { ja: "InDesign のドキュメントのスウォッチ（CMYK・RGB）から選びます", en: "Swatches of the InDesign document (CMYK and RGB)" },
             margin: {
                 ja: "オブジェクトより大きめに作る幅。あとでオブジェクトを広げたときに、柄が足りなくなるのを防ぎます",
                 en: "Makes the artwork larger than the object, so the pattern still covers it when you enlarge the object a little"
+            },
+            expandsPattern: {
+                ja: "パターンの塗り（基本パターンは線）を、通常のパスに変換して保存します。Illustrator で柄を1つずつ編集できますが、パターンの塗りには戻せません",
+                en: "Saves the pattern fill (strokes for the basic patterns) as regular paths. You can edit each shape in Illustrator, but it is no longer a pattern fill"
             },
             stepUp: {
                 ja: "値を増やす（shift＋クリックで10の倍数へ、option＋クリックで0.1ずつ）",
@@ -1091,6 +1120,19 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             },
             stepUpInteger: { ja: "値を増やす（shift＋クリックで10の倍数へ）", en: "Increase (Shift-click to snap to 10s)" },
             stepDownInteger: { ja: "値を減らす（shift＋クリックで10の倍数へ）", en: "Decrease (Shift-click to snap to 10s)" }
+        },
+        checkbox: {
+            expandsPattern: { ja: "パターンを拡張", en: "Expand Pattern" }
+        },
+        source: {
+            basic: { ja: "基本パターン", en: "Basic Patterns" },
+            openDocuments: { ja: "Illustrator で開いているドキュメント...", en: "Documents Open in Illustrator..." }
+        },
+        basicPattern: {
+            dotGrid: { ja: "ドット", en: "Dots" },
+            dotStaggered: { ja: "ドット（千鳥）", en: "Dots (Staggered)" },
+            lineRising: { ja: "斜線（右上がり）", en: "Diagonal Lines (Rising)" },
+            lineFalling: { ja: "斜線（右下がり）", en: "Diagonal Lines (Falling)" }
         },
         button: {
             cancel: { ja: "キャンセル", en: "Cancel" },
@@ -1120,9 +1162,10 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             noIllustrator: { ja: "Illustrator が見つかりません。", en: "Illustrator was not found." },
             launchTimeout: { ja: "Illustrator を起動できませんでした。", en: "Illustrator could not be launched." },
             noPattern: {
-                ja: "使えるパターンがありません。\nパターンスウォッチのあるドキュメントを Illustrator で開いてから、もう一度実行してください。",
-                en: "No patterns are available.\nOpen a document that has pattern swatches in Illustrator, then run the script again."
+                ja: "Illustrator で開いているドキュメントに、パターンスウォッチがありません。",
+                en: "No document open in Illustrator has pattern swatches."
             },
+            emptyLibrary: { ja: "このライブラリには、パターンがありません。", en: "This library has no patterns." },
             illustratorFailed: { ja: "Illustrator での処理に失敗しました。\n{message}", en: "Illustrator could not finish.\n{message}" },
             illustratorTimeout: {
                 ja: "Illustrator から応答がありません。\nIllustrator でダイアログボックスが開いていないか確認してください。",
@@ -1945,30 +1988,440 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     // =========================================
 
     /**
+     * @typedef {Object} FillSettings
+     * @property {string} sourceKey - 参照元のキー（PatternSource の key）
+     * @property {string} patternName - パターン名（基本パターンのときは BASIC_PATTERNS の key）
+     * @property {number} scale - 拡大・縮小率（％）
+     * @property {number} angle - 角度（°）
+     * @property {number} marginMm - 外側の余白（mm）
+     * @property {number} basicSizeMm - 基本パターンの直径・太さ（mm）
+     * @property {number} basicPitchMm - 基本パターンの間隔（mm）
+     * @property {string} colorName - 基本パターンのカラー（スウォッチ名）
+     * @property {boolean} expandsPattern - 通常のパスに変換するなら true
+     */
+
+    /**
      * 前回の設定を読む
-     * @returns {{scale: number, angle: number, marginMm: number, patternName: string}} 設定
+     * @returns {FillSettings} 設定
      */
     function loadSettings() {
         var savedValues = String(app.extractLabel(SCRIPT_NAME) || "").split("\t");
-        function numberAt(index, defaultValue) {
-            var savedNumber = parseFloat(savedValues[index]);
-            return isNaN(savedNumber) ? defaultValue : savedNumber;
-        }
+        function numberAt(index, defaultValue) { return readNumber(savedValues[index], defaultValue); }
         return {
             scale: numberAt(0, DEFAULT_SCALE),
             angle: numberAt(1, DEFAULT_ANGLE),
             marginMm: numberAt(2, DEFAULT_MARGIN_MM),
-            patternName: savedValues[3] || ""
+            patternName: savedValues[3] || "",
+            sourceKey: savedValues[4] || "basic",
+            basicSizeMm: numberAt(5, DEFAULT_BASIC_SIZE_MM),
+            basicPitchMm: numberAt(6, DEFAULT_BASIC_PITCH_MM),
+            colorName: savedValues[7] || DEFAULT_COLOR_NAME,
+            expandsPattern: savedValues[8] ? savedValues[8] === "true" : DEFAULT_EXPANDS_PATTERN
         };
     }
 
     /**
      * 設定を保存する（次に実行したときの初期値になる）
-     * @param {Object} fillOptions - showOptionsDialog() の戻り値
+     * @param {FillSettings} settings - 設定
      * @returns {void}
      */
-    function saveSettings(fillOptions) {
-        app.insertLabel(SCRIPT_NAME, [fillOptions.scale, fillOptions.angle, fillOptions.marginMm, fillOptions.patternName].join("\t"));
+    function saveSettings(settings) {
+        app.insertLabel(SCRIPT_NAME, [settings.scale, settings.angle, settings.marginMm, settings.patternName, settings.sourceKey,
+            settings.basicSizeMm, settings.basicPitchMm, settings.colorName, settings.expandsPattern].join("\t"));
+    }
+
+    // =========================================
+    // 基本パターンのカラー / Colors for the basic patterns
+    // =========================================
+
+    /**
+     * ドキュメントのカラーから、基本パターンに使えるもの（名前のある CMYK・RGB）を集める。特色は代替の値を使う
+     * @param {Document} targetDocument - 対象のドキュメント
+     * @returns {Array<{name: string, space: string, values: Array<number>}>} カラー
+     */
+    function collectColorChoices(targetDocument) {
+        var colorChoices = [];
+        var documentColors = targetDocument.colors.everyItem().getElements();
+        for (var i = 0; i < documentColors.length; i++) {
+            var documentColor = documentColors[i];
+            if (!documentColor.name || documentColor.model === ColorModel.REGISTRATION) continue;
+            var isCmyk = (documentColor.space === ColorSpace.CMYK);
+            if (!isCmyk && documentColor.space !== ColorSpace.RGB) continue;
+            colorChoices.push({ name: documentColor.name, space: isCmyk ? "CMYK" : "RGB", values: documentColor.colorValue });
+        }
+        return colorChoices;
+    }
+
+    /**
+     * 見本を描くための、おおよその RGB にする
+     * @param {{space: string, values: Array<number>}} colorChoice - カラー
+     * @returns {Array<number>} RGBA（0〜1）
+     */
+    function toPreviewColor(colorChoice) {
+        var values = colorChoice.values;
+        if (colorChoice.space === "RGB") return [values[0] / 255, values[1] / 255, values[2] / 255, 1];
+        var blackRatio = 1 - values[3] / 100;
+        return [(1 - values[0] / 100) * blackRatio, (1 - values[1] / 100) * blackRatio, (1 - values[2] / 100) * blackRatio, 1];
+    }
+
+    // =========================================
+    // 基本パターンの見本 / Samples of the basic patterns
+    // =========================================
+
+    /**
+     * 基本パターンの見本を模式的に描く。間隔を一定の大きさに合わせ、直径・太さとの比率とカラーだけを反映する
+     * @param {ScriptUIGraphics} canvasGraphics - 描画先
+     * @param {number} offset - 見本の左上の位置（px）
+     * @param {number} side - 見本の一辺（px）
+     * @param {Object} basicPattern - BASIC_PATTERNS の1つ
+     * @param {{sizeRatio: number, color: Array<number>}} basicStyle - 間隔に対する直径・太さの比率と、色
+     * @returns {void}
+     */
+    function drawBasicSample(canvasGraphics, offset, side, basicPattern, basicStyle) {
+        fillThumbnailRect(canvasGraphics, offset, offset, side, side, [1, 1, 1, 1]);
+        var patternBrush = canvasGraphics.newBrush(canvasGraphics.BrushType.SOLID_COLOR, basicStyle.color);
+        var pitch = side / 4;
+        var shapeSize = pitch * Math.min(1, basicStyle.sizeRatio);
+        var i, j;
+        if (basicPattern.shape === "dot") {
+            var isStaggered = (basicPattern.baseAngle !== 0);
+            var step = isStaggered ? pitch * Math.SQRT1_2 : pitch;
+            var center = side / 2;
+            for (i = -6; i <= 6; i++) {
+                for (j = -6; j <= 6; j++) {
+                    /* 千鳥は、45°回した格子＝縦横とも半分ずらした点 / staggered dots sit on a grid turned by 45 degrees */
+                    if (isStaggered && (i + j) % 2 !== 0) continue;
+                    var shift = isStaggered ? 0 : 0.5;
+                    var left = center + (i + shift) * step - shapeSize / 2;
+                    var top = center + (j + shift) * step - shapeSize / 2;
+                    if (left < -0.01 || top < -0.01 || left + shapeSize > side + 0.01 || top + shapeSize > side + 0.01) continue;
+                    canvasGraphics.newPath();
+                    canvasGraphics.ellipsePath(offset + left, offset + top, shapeSize, shapeSize);
+                    canvasGraphics.fillPath(patternBrush);
+                }
+            }
+            return;
+        }
+        var isRising = (basicPattern.baseAngle > 0);
+        for (i = 0; i <= 8; i++) {
+            /* 斜線は x＋y（右上がり）か x−y（右下がり）が一定の帯 / a line is a band of constant x+y (rising) or x-y (falling) */
+            var bandCenter = i * pitch * Math.SQRT2 - (isRising ? 0 : side);
+            var halfBand = shapeSize * Math.SQRT1_2;
+            var bandPoints = clipSquareToBand(side, isRising ? 1 : -1, bandCenter - halfBand, bandCenter + halfBand);
+            if (bandPoints.length < 3) continue;
+            canvasGraphics.newPath();
+            canvasGraphics.moveTo(offset + bandPoints[0][0], offset + bandPoints[0][1]);
+            for (j = 1; j < bandPoints.length; j++) canvasGraphics.lineTo(offset + bandPoints[j][0], offset + bandPoints[j][1]);
+            canvasGraphics.closePath();
+            canvasGraphics.fillPath(patternBrush);
+        }
+    }
+
+    /**
+     * 正方形のうち、x＋ySign×y が下限〜上限の部分を多角形で返す（ScriptUI には切り抜きがないため）
+     * @param {number} side - 正方形の一辺
+     * @param {number} ySign - 1 か -1
+     * @param {number} lowerLimit - 下限
+     * @param {number} upperLimit - 上限
+     * @returns {Array<Array<number>>} 多角形の頂点 [x, y]。重ならなければ空
+     */
+    function clipSquareToBand(side, ySign, lowerLimit, upperLimit) {
+        function clipBy(points, getInsideDistance) {
+            var clippedPoints = [];
+            for (var i = 0; i < points.length; i++) {
+                var currentPoint = points[i];
+                var nextPoint = points[(i + 1) % points.length];
+                var currentDistance = getInsideDistance(currentPoint);
+                var nextDistance = getInsideDistance(nextPoint);
+                if (currentDistance >= 0) clippedPoints.push(currentPoint);
+                if ((currentDistance >= 0) !== (nextDistance >= 0)) {
+                    var ratio = currentDistance / (currentDistance - nextDistance);
+                    clippedPoints.push([currentPoint[0] + (nextPoint[0] - currentPoint[0]) * ratio, currentPoint[1] + (nextPoint[1] - currentPoint[1]) * ratio]);
+                }
+            }
+            return clippedPoints;
+        }
+        var squarePoints = [[0, 0], [side, 0], [side, side], [0, side]];
+        var pointsAboveLower = clipBy(squarePoints, function (point) { return point[0] + ySign * point[1] - lowerLimit; });
+        return clipBy(pointsAboveLower, function (point) { return upperLimit - (point[0] + ySign * point[1]); });
+    }
+
+    // =========================================
+    // 参照元 / Pattern sources
+    // =========================================
+
+    /**
+     * @typedef {Object} PatternSource
+     * @property {string} kind - "basic"・"library"・"openDocuments"（まだ読んでいない）・"document"
+     * @property {string} key - 設定に保存するキー
+     * @property {string} name - 一覧に出す名前
+     * @property {boolean} startsGroup - 一覧でこの前に区切り線を入れるなら true
+     * @property {Array<string>|null} patterns - パターン名。まだ読んでいなければ null
+     * @property {Array<string>} [samples] - 見本の画像のパス
+     * @property {File} [libraryFile] - ライブラリのファイル
+     * @property {number} [documentIndex] - Illustrator でのドキュメントの番号
+     */
+
+    /**
+     * 参照元の一覧を作る（基本パターン、付属のライブラリ、開いているドキュメント）
+     * @param {string} illustratorTarget - Illustrator の送り先
+     * @returns {Array<PatternSource>} 参照元
+     */
+    function createPatternSources(illustratorTarget) {
+        var basicKeys = [];
+        for (var i = 0; i < BASIC_PATTERNS.length; i++) basicKeys.push(BASIC_PATTERNS[i].key);
+        var patternSources = [{ kind: "basic", key: "basic", name: getLabel("source.basic"), startsGroup: false, patterns: basicKeys }];
+
+        var libraryFiles = findLibraryFiles(illustratorTarget);
+        var startsGroup = true;
+        for (var j = 0; j < libraryFiles.length; j++) {
+            if (!libraryFiles[j]) {
+                startsGroup = true;
+                continue;
+            }
+            var libraryName = getLibraryDisplayName(libraryFiles[j]);
+            patternSources.push({
+                kind: "library", key: "library:" + libraryName, name: libraryName, startsGroup: startsGroup,
+                patterns: null, libraryFile: libraryFiles[j]
+            });
+            startsGroup = false;
+        }
+        patternSources.push({ kind: "openDocuments", key: "openDocuments", name: getLabel("source.openDocuments"), startsGroup: true, patterns: null });
+        return patternSources;
+    }
+
+    /**
+     * Illustrator 付属のパターンライブラリを探す（InDesign と同じ言語のフォルダーを優先）
+     * @param {string} illustratorTarget - Illustrator の送り先
+     * @returns {Array<File|null>} ライブラリのファイル（サブフォルダーの切れ目は null）。見つからなければ空
+     */
+    function findLibraryFiles(illustratorTarget) {
+        var applicationPath = BridgeTalk.getAppPath(illustratorTarget);
+        if (!applicationPath) return [];
+        var illustratorFolder = new File(applicationPath).parent;
+        var presetsNames = ["Presets.localized", "Presets"];
+        for (var i = 0; i < presetsNames.length; i++) {
+            var presetsFolder = new Folder(illustratorFolder.fsName + "/" + presetsNames[i]);
+            if (!presetsFolder.exists) continue;
+            var languageFolders = [new Folder(presetsFolder.fsName + "/" + $.locale)].concat(presetsFolder.getFiles(function (entry) { return entry instanceof Folder; }));
+            for (var j = 0; j < languageFolders.length; j++) {
+                for (var k = 0; k < LIBRARY_SUBPATHS.length; k++) {
+                    var libraryFolder = new Folder(languageFolders[j].fsName + "/" + LIBRARY_SUBPATHS[k]);
+                    if (libraryFolder.exists) return collectLibraryFiles(libraryFolder, true);
+                }
+            }
+        }
+        return [];
+    }
+
+    /**
+     * フォルダー内の .ai ファイルを名前順に集める。
+     * サブフォルダーも探すときは、ファイルとサブフォルダーを名前順に混ぜ、サブフォルダーはその位置に中身を展開し、
+     * グループの切れ目に null を挟む（Illustrator の［スウォッチライブラリを開く］のメニューと同じ順・区切り）
+     * @param {Folder} libraryFolder - 探すフォルダー
+     * @param {boolean} includesSubfolders - サブフォルダーも探すなら true
+     * @returns {Array<File|null>} ライブラリのファイル（切れ目は null）
+     */
+    function collectLibraryFiles(libraryFolder, includesSubfolders) {
+        var fileGroups = [];
+        var ownFiles = [];
+        var folderEntries = libraryFolder.getFiles();
+        folderEntries.sort(compareByComposedName);
+        for (var i = 0; i < folderEntries.length; i++) {
+            var folderEntry = folderEntries[i];
+            if (folderEntry instanceof Folder) {
+                if (!includesSubfolders) continue;
+                if (ownFiles.length > 0) {
+                    fileGroups.push(ownFiles);
+                    ownFiles = [];
+                }
+                var subfolderFiles = collectLibraryFiles(folderEntry, true);
+                if (subfolderFiles.length > 0) fileGroups.push(subfolderFiles);
+            } else if (/\.ai$/i.test(folderEntry.name)) {
+                ownFiles.push(folderEntry);
+            }
+        }
+        if (ownFiles.length > 0) fileGroups.push(ownFiles);
+
+        var libraryFiles = [];
+        for (var j = 0; j < fileGroups.length; j++) {
+            if (j > 0) libraryFiles.push(null);
+            libraryFiles = libraryFiles.concat(fileGroups[j]);
+        }
+        return libraryFiles;
+    }
+
+    /**
+     * ファイル・フォルダーの名前を、濁点・半濁点を合成して返す
+     * @param {File|Folder} fileEntry - ファイルまたはフォルダー
+     * @returns {string} 合成した名前
+     */
+    function getComposedName(fileEntry) {
+        return composeKanaMarks(decodeURI(fileEntry.name));
+    }
+
+    /**
+     * ファイル・フォルダーを、濁点・半濁点を合成した名前で比べる
+     * （NFD のままだと「パ」が「ハ＋゜」になり、「ハッチング」より前に来てしまう）
+     * @param {File|Folder} entryA - 比べるもの
+     * @param {File|Folder} entryB - 比べるもの
+     * @returns {number} 並び順（負・0・正）
+     */
+    function compareByComposedName(entryA, entryB) {
+        var nameA = getComposedName(entryA);
+        var nameB = getComposedName(entryB);
+        return (nameA < nameB) ? -1 : ((nameA > nameB) ? 1 : 0);
+    }
+
+    /**
+     * ライブラリのファイル名から拡張子を外した表示名を返す
+     * @param {File} libraryFile - ライブラリのファイル
+     * @returns {string} 表示名
+     */
+    function getLibraryDisplayName(libraryFile) {
+        return getComposedName(libraryFile).replace(/\.ai$/i, "");
+    }
+
+    /* 濁点・半濁点を合成する前と後の仮名 / Kana before and after composing the voiced marks */
+    var DAKUTEN_BASE_KANA    = "かきくけこさしすせそたちつてとはひふへほうカキクケコサシスセソタチツテトハヒフヘホウ";
+    var DAKUTEN_KANA         = "がぎぐげござじずぜぞだぢづでどばびぶべぼゔガギグゲゴザジズゼゾダヂヅデドバビブベボヴ";
+    var HANDAKUTEN_BASE_KANA = "はひふへほハヒフヘホ";
+    var HANDAKUTEN_KANA      = "ぱぴぷぺぽパピプペポ";
+
+    /**
+     * 結合文字の濁点（U+3099）・半濁点（U+309A）を前の仮名と合成する。
+     * Illustrator 付属のファイル名は NFD で、そのままでは一覧の文字が空白になる
+     * @param {string} sourceText - 元の文字列
+     * @returns {string} 合成した文字列
+     */
+    function composeKanaMarks(sourceText) {
+        return sourceText.replace(/([\u3040-\u30ff])([\u3099\u309a])/g, function (matched, baseKana, combiningMark) {
+            var isDakuten = (combiningMark === "\u3099");
+            var markIndex = (isDakuten ? DAKUTEN_BASE_KANA : HANDAKUTEN_BASE_KANA).indexOf(baseKana);
+            if (markIndex < 0) return matched;
+            return (isDakuten ? DAKUTEN_KANA : HANDAKUTEN_KANA).charAt(markIndex);
+        });
+    }
+
+    /**
+     * キーが一致する参照元を返す
+     * @param {Array<PatternSource>} patternSources - 参照元
+     * @param {string} sourceKey - キー
+     * @returns {PatternSource|null} 参照元。なければ null
+     */
+    function findSourceByKey(patternSources, sourceKey) {
+        for (var i = 0; i < patternSources.length; i++) if (patternSources[i].key === sourceKey) return patternSources[i];
+        return null;
+    }
+
+    /**
+     * 参照元を読み込み、使える状態にした一覧を返す。
+     * ライブラリは中身を書き込み、「開いているドキュメント」は実際のドキュメントに置き換える。失敗したら知らせて null
+     * @param {Array<PatternSource>} patternSources - 参照元
+     * @param {PatternSource} source - 読み込む参照元
+     * @param {string} illustratorTarget - Illustrator の送り先
+     * @param {Folder} sampleFolder - ドキュメントの見本の画像を置くフォルダー
+     * @returns {{sources: Array<PatternSource>, source: PatternSource}|null} 新しい一覧と、選ぶ参照元
+     */
+    function loadPatternSource(patternSources, source, illustratorTarget, sampleFolder) {
+        if (source.kind === "library") {
+            var libraryContent = readLibraryContent(source.libraryFile, illustratorTarget);
+            if (!libraryContent) return null;
+            source.patterns = libraryContent.patterns;
+            source.samples = libraryContent.samples;
+            return { sources: patternSources, source: source };
+        }
+        var listing = readPatternsFromIllustrator(illustratorTarget, sampleFolder, "");
+        if (!listing) return null;
+        if (listing.length === 0) {
+            alert(getLabel("alert.noPattern"));
+            return null;
+        }
+        var newSources = [];
+        for (var i = 0; i < patternSources.length; i++) if (patternSources[i] !== source) newSources.push(patternSources[i]);
+        for (var j = 0; j < listing.length; j++) {
+            newSources.push({
+                kind: "document", key: "document:" + listing[j].name, name: listing[j].name, startsGroup: (j === 0),
+                patterns: listing[j].patterns, samples: listing[j].samples, documentIndex: listing[j].index
+            });
+        }
+        return { sources: newSources, source: newSources[newSources.length - listing.length] };
+    }
+
+    /**
+     * ライブラリのパターン名と見本を返す。一度読んだものはファイルに残し、次からは Illustrator で開かない
+     * （ライブラリが更新されたら読み直す）
+     * @param {File} libraryFile - ライブラリのファイル
+     * @param {string} illustratorTarget - Illustrator の送り先
+     * @returns {{patterns: Array<string>, samples: Array<string>}|null} 中身。失敗したら知らせて null
+     */
+    function readLibraryContent(libraryFile, illustratorTarget) {
+        var cacheKey = getChecksum([libraryFile.fsName, libraryFile.modified.getTime(), SAMPLE_SIDE_PT, SAMPLE_RESOLUTION].join("|"));
+        var cacheFolder = new Folder(Folder.userData.fsName + "/" + SCRIPT_NAME + "/samples/" + cacheKey);
+        var cacheFile = new File(cacheFolder.fsName + "/list.txt");
+        var cachedContent = readCachedContent(cacheFile);
+        if (cachedContent) return cachedContent;
+
+        createFolderPath(cacheFolder);
+        var listing = readPatternsFromIllustrator(illustratorTarget, cacheFolder, libraryFile.fsName);
+        if (!listing) return null;
+        if (listing.length === 0) {
+            alert(getLabel("alert.emptyLibrary"));
+            return null;
+        }
+        var libraryContent = { patterns: listing[0].patterns, samples: listing[0].samples };
+        /* 見本を作れなかったときは残さず、次にもう一度試す / do not cache a listing whose samples failed */
+        if (!listing[0].sampleError && cacheFile.open("w")) {
+            cacheFile.write(serializeToSource(libraryContent));
+            cacheFile.close();
+        }
+        return libraryContent;
+    }
+
+    /**
+     * 残しておいたライブラリの中身を読む
+     * @param {File} cacheFile - 一覧のファイル（serializeToSource() の結果。ASCII だけ）
+     * @returns {{patterns: Array<string>, samples: Array<string>}|null} 中身。なければ、または見本が消えていれば null
+     */
+    function readCachedContent(cacheFile) {
+        if (!cacheFile.exists || !cacheFile.open("r")) return null;
+        var cachedText = cacheFile.read();
+        cacheFile.close();
+        var cachedContent = null;
+        try {
+            cachedContent = eval("(" + cachedText + ")");
+        } catch (e) {
+            return null; /* 書きかけのファイル。読み直す / a half-written file; read the library again */
+        }
+        if (!cachedContent || !cachedContent.patterns || !cachedContent.samples.length) return null;
+        return new File(cachedContent.samples[0]).exists ? cachedContent : null;
+    }
+
+    /**
+     * 文字列から、フォルダー名に使う短い値を作る
+     * @param {string} text - 文字列
+     * @returns {string} 16進の文字列
+     */
+    function getChecksum(text) {
+        var first = 5381;
+        var second = 52711;
+        for (var i = 0; i < text.length; i++) {
+            var code = text.charCodeAt(i);
+            first = (first * 33 + code) % 4294967296;
+            second = (second * 31 + code) % 4294967296;
+        }
+        return first.toString(16) + second.toString(16);
+    }
+
+    /**
+     * 途中のフォルダーも含めて作る
+     * @param {Folder} folder - 作るフォルダー
+     * @returns {void}
+     */
+    function createFolderPath(folder) {
+        if (folder.exists) return;
+        createFolderPath(folder.parent);
+        folder.create();
     }
 
     // =========================================
@@ -1976,26 +2429,62 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     // =========================================
 
     /**
-     * パターンとオプションを選ぶダイアログを表示する
-     * @param {Array<{index: number, name: string, patterns: Array<string>, samples: Array<string>}>} sourceDocuments - パターンのあるドキュメント（samples は見本の画像のパス）
-     * @returns {Object|null} 選んだ内容。キャンセルなら null
+     * パターンとオプションを選ぶダイアログを表示する。入力した値は settings に書き戻す
+     * @param {Array<PatternSource>} patternSources - 参照元
+     * @param {PatternSource} initialSource - 最初に選んでおく参照元（読み込み済みのもの）
+     * @param {FillSettings} settings - 設定
+     * @param {Array<Object>} colorChoices - 基本パターンに使えるカラー
+     * @param {Array<number>|null} dialogLocation - 表示する位置（開き直すとき）
+     * @returns {{result: number, source: PatternSource, location: Array<number>}} 1なら確定、RELOAD_RESULT なら source を読み込んで開き直す、ほかはキャンセル
      */
-    function showOptionsDialog(sourceDocuments) {
-        var settings = loadSettings();
+    function showOptionsDialog(patternSources, initialSource, settings, colorChoices, dialogLocation) {
         var optionsDialog = new Window("dialog", getLabel("dialog.title"));
         setupWindow(optionsDialog);
+        var currentSource = initialSource;
+        var pendingSource = null;
 
         var patternPanel = optionsDialog.add("panel", undefined, getLabel("panel.pattern"));
         setupPanel(patternPanel);
-        var documentRowGroup = patternPanel.add("group");
-        setupRow(documentRowGroup, "fill", 6);
-        documentRowGroup.add("statictext", undefined, labelText("fieldLabel.sourceDocument"));
-        var documentNames = [];
-        for (var i = 0; i < sourceDocuments.length; i++) documentNames.push(sourceDocuments[i].name);
-        var documentDropdown = documentRowGroup.add("dropdownlist", undefined, documentNames);
-        documentDropdown.alignment = ["fill", "center"];
-        documentDropdown.helpTip = getLabel("tooltip.sourceDocument");
+        var sourceRowGroup = patternPanel.add("group");
+        setupRow(sourceRowGroup, "fill", 6);
+        sourceRowGroup.add("statictext", undefined, labelText("fieldLabel.source"));
+        var sourceDropdown = sourceRowGroup.add("dropdownlist", undefined, []);
+        sourceDropdown.alignment = ["fill", "center"];
+        sourceDropdown.helpTip = getLabel("tooltip.source");
+        for (var i = 0; i < patternSources.length; i++) {
+            if (patternSources[i].startsGroup) sourceDropdown.add("separator");
+            var sourceItem = sourceDropdown.add("item", patternSources[i].name);
+            sourceItem.patternSource = patternSources[i];
+            if (patternSources[i] === initialSource) sourceDropdown.selection = sourceItem;
+        }
         var samplePicker = addSamplePicker(patternPanel, function () { optionsDialog.close(1); });
+
+        var basicPanel = optionsDialog.add("panel", undefined, getLabel("panel.basic"));
+        setupPanel(basicPanel, 8);
+        var sizeInput = addSteppedField(basicPanel, {
+            label: labelText("fieldLabel.basicSize"), labelWidth: FIELD_LABEL_WIDTH,
+            text: settings.basicSizeMm + " mm", characters: 8, step: 0.5, min: 0.05, max: 100, unit: " mm",
+            onStep: function () { samplePicker.redraw(); }
+        });
+        sizeInput.helpTip = getLabel("tooltip.basicSize");
+        var pitchInput = addSteppedField(basicPanel, {
+            label: labelText("fieldLabel.basicPitch"), labelWidth: FIELD_LABEL_WIDTH,
+            text: settings.basicPitchMm + " mm", characters: 8, step: 0.5, min: 0.5, max: 200, unit: " mm",
+            onStep: function () { samplePicker.redraw(); }
+        });
+        pitchInput.helpTip = getLabel("tooltip.basicPitch");
+        var colorRowGroup = basicPanel.add("group");
+        setupRow(colorRowGroup, "left", 6);
+        var colorLabel = colorRowGroup.add("statictext", undefined, labelText("fieldLabel.basicColor"));
+        colorLabel.preferredSize.width = FIELD_LABEL_WIDTH;
+        colorLabel.justify = "right";
+        var colorDropdown = colorRowGroup.add("dropdownlist", undefined, []);
+        colorDropdown.preferredSize.width = COLOR_LIST_WIDTH;
+        colorDropdown.helpTip = getLabel("tooltip.basicColor");
+        for (var j = 0; j < colorChoices.length; j++) {
+            colorDropdown.add("item", colorChoices[j].name);
+            if (colorDropdown.selection === null || colorChoices[j].name === settings.colorName) colorDropdown.selection = j;
+        }
 
         var optionsPanel = optionsDialog.add("panel", undefined, getLabel("panel.options"));
         setupPanel(optionsPanel, 8);
@@ -2012,41 +2501,93 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             text: settings.marginMm + " mm", characters: 8, step: 1, min: 0, max: 100, unit: " mm"
         });
         marginInput.helpTip = getLabel("tooltip.margin");
+        var expandCheckbox = optionsPanel.add("checkbox", undefined, getLabel("checkbox.expandsPattern"));
+        expandCheckbox.value = settings.expandsPattern;
+        expandCheckbox.helpTip = getLabel("tooltip.expandsPattern");
 
         var buttonRow = addButtonRow(optionsDialog);
         buttonRow.rightGroup.add("button", undefined, getLabel("button.cancel"), { name: "cancel" });
         buttonRow.rightGroup.add("button", undefined, getLabel("button.ok"), { name: "ok" });
 
         /**
-         * 選んだドキュメントのパターンの見本を並べる（前回のパターンがあれば選ぶ）
+         * 入力欄の値を settings に書き戻す
          * @returns {void}
          */
-        function refreshSamples() {
-            var sourceDocument = sourceDocuments[documentDropdown.selection.index];
-            var selectedIndex = 0;
-            for (var i = 0; i < sourceDocument.patterns.length; i++) {
-                if (sourceDocument.patterns[i] === settings.patternName) selectedIndex = i;
-            }
-            samplePicker.setPatterns(sourceDocument.patterns, sourceDocument.samples, selectedIndex);
+        function storeInputs() {
+            settings.sourceKey = currentSource.key;
+            settings.patternName = currentSource.patterns[samplePicker.getSelectedIndex()];
+            settings.basicSizeMm = readNumber(sizeInput.text, DEFAULT_BASIC_SIZE_MM);
+            settings.basicPitchMm = readNumber(pitchInput.text, DEFAULT_BASIC_PITCH_MM);
+            if (colorDropdown.selection) settings.colorName = colorChoices[colorDropdown.selection.index].name;
+            settings.scale = readNumber(scaleInput.text, DEFAULT_SCALE);
+            settings.angle = readNumber(angleInput.text, DEFAULT_ANGLE);
+            settings.marginMm = readNumber(marginInput.text, DEFAULT_MARGIN_MM);
+            settings.expandsPattern = expandCheckbox.value;
         }
 
-        documentDropdown.selection = 0;
-        documentDropdown.onChange = refreshSamples;
-        refreshSamples();
+        /**
+         * 今の設定で基本パターンの見本を描く関数を返す
+         * @param {Object} basicPattern - BASIC_PATTERNS の1つ
+         * @returns {Function} 描く関数
+         */
+        function createBasicSampleDrawer(basicPattern) {
+            return function (canvasGraphics, offset, side) {
+                var colorChoice = colorDropdown.selection ? colorChoices[colorDropdown.selection.index] : { space: "RGB", values: [0, 0, 0] };
+                drawBasicSample(canvasGraphics, offset, side, basicPattern, {
+                    sizeRatio: readNumber(sizeInput.text, DEFAULT_BASIC_SIZE_MM) / Math.max(0.01, readNumber(pitchInput.text, DEFAULT_BASIC_PITCH_MM)),
+                    color: toPreviewColor(colorChoice)
+                });
+            };
+        }
+
+        /**
+         * 選んだ参照元の見本を並べ、使わない設定をディム表示にする（前回のパターンがあれば選ぶ）
+         * @returns {void}
+         */
+        function showCurrentSource() {
+            var isBasic = (currentSource.kind === "basic");
+            var displayNames = [];
+            var samples = [];
+            var selectedIndex = 0;
+            for (var i = 0; i < currentSource.patterns.length; i++) {
+                if (currentSource.patterns[i] === settings.patternName) selectedIndex = i;
+                displayNames.push(isBasic ? getLabel("basicPattern." + currentSource.patterns[i]) : currentSource.patterns[i]);
+                samples.push(isBasic ? createBasicSampleDrawer(BASIC_PATTERNS[i]) : currentSource.samples[i]);
+            }
+            samplePicker.setPatterns(displayNames, samples, selectedIndex);
+            basicPanel.enabled = isBasic;
+            redrawSteppersIn(basicPanel);
+            setSteppedFieldEnabled(scaleInput, !isBasic);
+        }
+
+        sourceDropdown.onChange = function () {
+            if (!sourceDropdown.selection || !sourceDropdown.selection.patternSource) return;
+            var chosenSource = sourceDropdown.selection.patternSource;
+            if (chosenSource === currentSource) return;
+            storeInputs();
+            if (!chosenSource.patterns) {
+                /* モーダルのまま Illustrator とやり取りせず、いったん閉じて読み込んでから開き直す
+                   Close, load and reopen instead of talking to Illustrator from inside a modal dialog */
+                pendingSource = chosenSource;
+                optionsDialog.close(RELOAD_RESULT);
+                return;
+            }
+            currentSource = chosenSource;
+            showCurrentSource();
+        };
+        colorDropdown.onChange = function () { samplePicker.redraw(); };
+        sizeInput.addEventListener("blur", function () { samplePicker.redraw(); });
+        pitchInput.addEventListener("blur", function () { samplePicker.redraw(); });
+        showCurrentSource();
 
         alignRightOnlyButtonRow(buttonRow);
         addVersionFooter(optionsDialog);
-        if (optionsDialog.show() !== 1) return null;
-
-        var sourceDocument = sourceDocuments[documentDropdown.selection.index];
-        return {
-            documentIndex: sourceDocument.index,
-            documentName: sourceDocument.name,
-            patternName: sourceDocument.patterns[samplePicker.getSelectedIndex()],
-            scale: readNumber(scaleInput.text, DEFAULT_SCALE),
-            angle: readNumber(angleInput.text, DEFAULT_ANGLE),
-            marginMm: readNumber(marginInput.text, DEFAULT_MARGIN_MM)
-        };
+        if (dialogLocation) {
+            optionsDialog.onShow = function () { optionsDialog.location = dialogLocation; };
+        }
+        var dialogResult = optionsDialog.show();
+        if (dialogResult === 1) storeInputs();
+        return { result: dialogResult, source: pendingSource || currentSource, location: [optionsDialog.location[0], optionsDialog.location[1]] };
     }
 
     /**
@@ -2054,7 +2595,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      * 見えている分のマスだけを作り、スクロールすると中身を差し替える
      * @param {Panel} parent - 追加先
      * @param {Function} onDoubleClick - 見本をダブルクリックしたときに呼ぶ関数
-     * @returns {{setPatterns: Function, getSelectedIndex: Function}} 見本を入れ替える関数、選んでいる番号を返す関数
+     * @returns {{setPatterns: Function, redraw: Function, getSelectedIndex: Function}} 見本を入れ替える関数、描き直す関数、選んでいる番号を返す関数
      */
     function addSamplePicker(parent, onDoubleClick) {
         var isDark = isDarkUI();
@@ -2097,7 +2638,9 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 var patternIndex = getPatternIndex();
                 if (patternIndex >= patternNames.length) return;
                 var imageSide = canvasWidth - SAMPLE_CELL_INSET * 2;
-                if (sampleImages[patternIndex]) {
+                if (typeof sampleImages[patternIndex] === "function") {
+                    sampleImages[patternIndex](canvasGraphics, SAMPLE_CELL_INSET, imageSide);
+                } else if (sampleImages[patternIndex]) {
                     canvasGraphics.drawImage(sampleImages[patternIndex], SAMPLE_CELL_INSET, SAMPLE_CELL_INSET, imageSide, imageSide);
                 } else {
                     fillThumbnailRect(canvasGraphics, SAMPLE_CELL_INSET, SAMPLE_CELL_INSET, imageSide, imageSide, emptyColor);
@@ -2162,11 +2705,16 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         };
 
         return {
-            setPatterns: function (newNames, samplePaths, newSelectedIndex) {
+            /* 見本は、画像のパスか、描く関数（drawFn(graphics, 左上の位置, 一辺)）/ a sample is an image path or a drawing function */
+            setPatterns: function (newNames, samples, newSelectedIndex) {
                 patternNames = newNames;
                 sampleImages = [];
-                for (var i = 0; i < samplePaths.length; i++) {
-                    var sampleFile = samplePaths[i] ? new File(samplePaths[i]) : null;
+                for (var i = 0; i < samples.length; i++) {
+                    if (typeof samples[i] === "function") {
+                        sampleImages.push(samples[i]);
+                        continue;
+                    }
+                    var sampleFile = samples[i] ? new File(samples[i]) : null;
                     sampleImages.push(sampleFile && sampleFile.exists ? ScriptUI.newImage(sampleFile) : null);
                 }
                 selectedIndex = newSelectedIndex;
@@ -2182,6 +2730,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 showSelectedName();
                 redrawCells();
             },
+            redraw: redrawCells,
             getSelectedIndex: function () { return selectedIndex; }
         };
     }
@@ -2284,6 +2833,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         /* 転送で \ や日本語が化けないように、引数も戻り値も encodeURIComponent で包む
            Arguments and results are wrapped in encodeURIComponent so backslashes and Japanese survive the transfer */
         message.body = getBundledFunctionSource(serializeToSource, "serializeToSource") +
+            getBundledFunctionSource(expandArtInIllustrator, "expandArtInIllustrator") +
             getBundledFunctionSource(workerFunction, workerName) +
             "encodeURIComponent(serializeToSource(" + workerName + "(eval(\"(\" + decodeURIComponent(\"" + encodeURIComponent(serializeToSource(job)) + "\") + \")\"))));";
         message.onResult = function (resultMessage) { response.body = resultMessage.body; };
@@ -2337,8 +2887,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         return source.substring(startIndex, endIndex) + "\n}\n";
     }
 
-    /* ここから下の3つの関数は Illustrator にも送る。ASCII だけで書き、関数の中にコメント・バックスラッシュを書かない
-       The next three functions are also sent to Illustrator: ASCII only, no comments or backslashes inside */
+    /* ここから下の5つの関数は Illustrator にも送る。ASCII だけで書き、関数の中にコメント・バックスラッシュを書かない
+       The next five functions are also sent to Illustrator: ASCII only, no comments or backslashes inside */
 
     function serializeToSource(value) {
         var quoteMark = String.fromCharCode(34);
@@ -2380,19 +2930,34 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
 
     /* パターンのあるドキュメントと、そのパターンスウォッチの名前・見本の画像を返す（作業中のドキュメントが先頭）。
        見本は、保存せずに閉じる新規ドキュメントで作る。開いているドキュメントは読むだけで変更しない。
-       見本を作れなくても、名前の一覧は返す
+       見本を作れなくても、名前の一覧は返す。job.libraryPath があれば、そのライブラリだけを開いて読み、閉じる
        Returns the open documents that have pattern swatches, the active one first, with sample images.
-       Samples are drawn in a throwaway document; the open documents are only read. Names are returned even if sampling fails */
+       Samples are drawn in a throwaway document; the open documents are only read. Names are returned even if sampling fails.
+       With job.libraryPath, only that library is opened, read and closed */
     function listPatternsInIllustrator(job) {
         var found = [];
-        if (app.documents.length === 0) return { documents: found };
-        var previousDocument = app.activeDocument;
+        if (app.documents.length === 0 && !job.libraryPath) return { documents: found };
+        var previousDocument = app.documents.length > 0 ? app.activeDocument : null;
         var previousInteraction = app.userInteractionLevel;
+        var libraryDocument = null;
+        var isLibraryOpenedHere = false;
+        if (job.libraryPath) {
+            var countBefore = app.documents.length;
+            app.userInteractionLevel = UserInteractionLevel.DONTDISPLAYALERTS;
+            try {
+                libraryDocument = app.open(new File(job.libraryPath));
+                isLibraryOpenedHere = app.documents.length > countBefore;
+            } catch (openError) {
+                app.userInteractionLevel = previousInteraction;
+                return { error: String(openError.message || openError) };
+            }
+        }
         var columns = 20;
         var pitch = job.sampleSide + 10;
         var sampleCount = 0;
         for (var i = 0; i < app.documents.length; i++) {
             var openDocument = app.documents[i];
+            if (libraryDocument && openDocument !== libraryDocument) continue;
             var entry = { index: i, name: openDocument.name, patterns: [], samples: [] };
             var colors = [];
             for (var j = 0; j < openDocument.swatches.length; j++) {
@@ -2442,7 +3007,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             delete target.colors;
             delete target.colorSpace;
         }
-        previousDocument.activate();
+        if (isLibraryOpenedHere) libraryDocument.close(SaveOptions.DONOTSAVECHANGES);
+        if (previousDocument) previousDocument.activate();
         app.userInteractionLevel = previousInteraction;
         return { documents: found };
         /* @@bundle-end@@ */
@@ -2450,28 +3016,36 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
 
     /* 大きさごとに、パターンで塗った長方形の .ai を作る。
        塗りはスウォッチの color をそのまま使う（new PatternColor() で作ると行列が正しく入らず、何も描かれない）。
-       パターンは、一時レイヤーに置いた長方形を新規ドキュメントへ複製して運ぶ
+       パターンは、一時レイヤーに置いた長方形を新規ドキュメントへ複製して運ぶ。job.libraryPath があれば、そのライブラリを開いて使い、閉じる
        Makes one .ai per size. The fill uses the swatch's own color, because a new PatternColor() draws nothing;
        the pattern travels by duplicating a rectangle from a temporary layer into the new document */
     function makePatternFilesInIllustrator(job) {
+        var previousDocument = app.documents.length > 0 ? app.activeDocument : null;
+        var previousInteraction = app.userInteractionLevel;
         var sourceDocument = null;
         var patternSwatch = null;
-        if (job.documentIndex < app.documents.length) sourceDocument = app.documents[job.documentIndex];
-        if (!sourceDocument || sourceDocument.name !== job.documentName) return { error: "source-changed" };
-        for (var i = 0; i < sourceDocument.swatches.length; i++) {
-            if (sourceDocument.swatches[i].name === job.patternName) patternSwatch = sourceDocument.swatches[i];
-        }
-        if (!patternSwatch || patternSwatch.color.typename !== "PatternColor") return { error: "source-changed" };
-
-        var previousDocument = app.activeDocument;
-        var previousInteraction = app.userInteractionLevel;
-        var previousLayer = sourceDocument.activeLayer;
-        var wasSaved = sourceDocument.saved;
+        var previousLayer = null;
         var temporaryLayer = null;
         var patternDocument = null;
+        var wasSaved = false;
+        var isLibraryOpenedHere = false;
         var errorText = "";
         app.userInteractionLevel = UserInteractionLevel.DONTDISPLAYALERTS;
         try {
+            if (job.libraryPath) {
+                var countBefore = app.documents.length;
+                sourceDocument = app.open(new File(job.libraryPath));
+                isLibraryOpenedHere = app.documents.length > countBefore;
+            } else if (job.documentIndex < app.documents.length && app.documents[job.documentIndex].name === job.documentName) {
+                sourceDocument = app.documents[job.documentIndex];
+            }
+            if (!sourceDocument) throw new Error("source-changed");
+            for (var i = 0; i < sourceDocument.swatches.length; i++) {
+                if (sourceDocument.swatches[i].name === job.patternName) patternSwatch = sourceDocument.swatches[i];
+            }
+            if (!patternSwatch || patternSwatch.color.typename !== "PatternColor") throw new Error("source-changed");
+            previousLayer = sourceDocument.activeLayer;
+            wasSaved = sourceDocument.saved;
             sourceDocument.activate();
             temporaryLayer = sourceDocument.layers.add();
             for (var k = 0; k < job.items.length; k++) {
@@ -2492,6 +3066,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 rectangle.position = [artboardRect[0], artboardRect[1]];
                 if (job.scale !== 100) rectangle.resize(job.scale, job.scale, false, true, false, false, 100, Transformation.CENTER);
                 if (job.angle !== 0) rectangle.rotate(job.angle, false, true, false, false, Transformation.CENTER);
+                if (job.expands) expandArtInIllustrator(patternDocument);
 
                 var saveOptions = new IllustratorSaveOptions();
                 saveOptions.pdfCompatible = true;
@@ -2504,11 +3079,127 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         }
         try {
             if (patternDocument) patternDocument.close(SaveOptions.DONOTSAVECHANGES);
-            sourceDocument.activate();
-            if (temporaryLayer) temporaryLayer.remove();
-            sourceDocument.activeLayer = previousLayer;
-            if (wasSaved) sourceDocument.saved = true;
-            previousDocument.activate();
+            if (isLibraryOpenedHere) {
+                sourceDocument.close(SaveOptions.DONOTSAVECHANGES);
+            } else if (temporaryLayer) {
+                sourceDocument.activate();
+                temporaryLayer.remove();
+                sourceDocument.activeLayer = previousLayer;
+                if (wasSaved) sourceDocument.saved = true;
+            }
+            if (previousDocument) previousDocument.activate();
+        } catch (e2) {
+            if (!errorText) errorText = String(e2.message || e2);
+        }
+        app.userInteractionLevel = previousInteraction;
+        return { error: errorText };
+        /* @@bundle-end@@ */
+    }
+
+    /* 作業中の新規ドキュメントの中身を、通常のパスにする（ai-scripts の ExpandPattern と同じ方式）。
+       グループに 3D 回転（クラシック・前面 0/0/0）と［合流］の効果を掛け、アピアランスを分割する。塗りのパターンにも線にも効く。
+       3D 効果はグラデーションを画像にするので、ラスタライズの解像度を 300ppi にしておく。
+       applyEffect() は後から掛けた効果ほど下に並ぶので 3D を先に掛け、redraw() で確定させてから分割する
+       Turns the art of the throwaway document into regular paths, the same way as ExpandPattern in ai-scripts: 3D Rotate (Classic, Front)
+       and Merge effects on a group, then Expand Appearance. Works for pattern fills and strokes. The 3D effect rasterizes gradients,
+       hence 300 ppi. 3D is applied first so it stays on top, and redraw() commits the effects before expanding */
+    function expandArtInIllustrator(targetDocument) {
+        var matrixText = "R mat_00 1 R mat_01 0 R mat_02 0 R mat_03 0 R mat_10 0 R mat_11 1 R mat_12 0 R mat_13 0 " +
+            "R mat_20 0 R mat_21 0 R mat_22 1 R mat_23 0 R mat_30 0 R mat_31 0 R mat_32 0 R mat_33 1 ";
+        var rotateParameters = matrixText + "I effectStyle 2 R rotX 0 R rotY 0 R rotZ 0 R cameraPerspective 0 R extrudeDepth 100 " +
+            "R surfaceAmbient 70 I shadeMode 2 I surfaceStyle 1 R surfaceMatte 40 R surfaceGloss 10 R blendSteps 25 " +
+            "B preserveSpots 0 B extrudeCap 1 R revolveAngle 360 R revolveOffset 0 B revolveCap 1 I revolveAxisMode 0 " +
+            "R bevelHeight 4 B bevelExtentIn 1 B shadeMaps 0 B showHiddenSurfaces 0 B invisibleGeo 0 I numArtMaps 0 " +
+            "I 3Dversion 2 B paramsDictionaryInitialized 1 I numLights 1 ";
+        var lightParameters = "R lightIntensity 1 R lightDirX -0.99 R lightDirY 0 R lightDirZ -1 R lightPosX 0 R lightPosY 0 R lightPosZ -1 ";
+        var rotateEffect = "<LiveEffect name='Adobe 3D Effect'><Dict data='" + rotateParameters + "'>" +
+            "<Entry name='shadeColor' valueType='F'><Fill color='5 0 0 0'/></Entry>" +
+            "<Entry name='light0' valueType='D'><Dict data='" + lightParameters + "'/></Entry></Dict></LiveEffect>";
+        var mergeEffect = "<LiveEffect name='Adobe Pathfinder'><Dict data='I Command 8 B ConvertCustom 1 R Precision 10 B RemovePoints 1 '/></LiveEffect>";
+
+        var rasterSettings = targetDocument.rasterEffectSettings;
+        rasterSettings.resolution = 300;
+        targetDocument.rasterEffectSettings = rasterSettings;
+        targetDocument.selection = null;
+        targetDocument.layers[0].hasSelectedArtwork = true;
+        app.executeMenuCommand("group");
+        var expandGroup = targetDocument.selection[0];
+        expandGroup.applyEffect(rotateEffect);
+        expandGroup.applyEffect(mergeEffect);
+        targetDocument.selection = [expandGroup];
+        app.redraw();
+        app.executeMenuCommand("expandStyle");
+        targetDocument.selection = null;
+        /* @@bundle-end@@ */
+    }
+
+    /* 大きさごとに、ドットか斜線の .ai を作る。どちらも平行な線を並べ、ドットは長さ0の線分＋丸い線端の破線で描く（1行が1本のパスになり軽い）。
+       線は中心から対称に置き、アートボードを覆う長さにする。はみ出した分は、配置のときにアートボードで切り抜かれる
+       Makes one .ai of dots or diagonal lines per size. Both are parallel strokes; dots are zero-length dashes with round caps, so a row
+       is a single path. The strokes are centered and cover the artboard, which crops them when placed */
+    function makeBasicFilesInIllustrator(job) {
+        var previousDocument = app.documents.length > 0 ? app.activeDocument : null;
+        var previousInteraction = app.userInteractionLevel;
+        var basicDocument = null;
+        var errorText = "";
+        var isRgb = job.color.space === "RGB";
+        var values = job.color.values;
+        var radians = job.angle * Math.PI / 180;
+        var directionX = Math.cos(radians);
+        var directionY = Math.sin(radians);
+        app.userInteractionLevel = UserInteractionLevel.DONTDISPLAYALERTS;
+        try {
+            for (var k = 0; k < job.items.length; k++) {
+                var item = job.items[k];
+                basicDocument = app.documents.add(isRgb ? DocumentColorSpace.RGB : DocumentColorSpace.CMYK, item.width, item.height);
+                var strokeColor;
+                if (isRgb) {
+                    strokeColor = new RGBColor();
+                    strokeColor.red = values[0];
+                    strokeColor.green = values[1];
+                    strokeColor.blue = values[2];
+                } else {
+                    strokeColor = new CMYKColor();
+                    strokeColor.cyan = values[0];
+                    strokeColor.magenta = values[1];
+                    strokeColor.yellow = values[2];
+                    strokeColor.black = values[3];
+                }
+                var artboardRect = basicDocument.artboards[0].artboardRect;
+                var centerX = (artboardRect[0] + artboardRect[2]) / 2;
+                var centerY = (artboardRect[1] + artboardRect[3]) / 2;
+                var halfDiagonal = Math.sqrt(item.width * item.width + item.height * item.height) / 2;
+                var halfCount = Math.ceil((halfDiagonal + job.size / 2) / job.pitch);
+                var halfLength = halfCount * job.pitch;
+                var patternGroup = basicDocument.groupItems.add();
+                for (var i = -halfCount; i <= halfCount; i++) {
+                    var rowX = centerX - directionY * i * job.pitch;
+                    var rowY = centerY + directionX * i * job.pitch;
+                    var rowPath = patternGroup.pathItems.add();
+                    rowPath.setEntirePath([
+                        [rowX - directionX * halfLength, rowY - directionY * halfLength],
+                        [rowX + directionX * halfLength, rowY + directionY * halfLength]
+                    ]);
+                    rowPath.filled = false;
+                    rowPath.stroked = true;
+                    rowPath.strokeColor = strokeColor;
+                    rowPath.strokeWidth = job.size;
+                    rowPath.strokeCap = job.shape === "dot" ? StrokeCap.ROUNDENDCAP : StrokeCap.BUTTENDCAP;
+                    rowPath.strokeDashes = job.shape === "dot" ? [0, job.pitch] : [];
+                }
+                if (job.expands) expandArtInIllustrator(basicDocument);
+                var saveOptions = new IllustratorSaveOptions();
+                saveOptions.pdfCompatible = true;
+                basicDocument.saveAs(new File(item.path), saveOptions);
+                basicDocument.close(SaveOptions.DONOTSAVECHANGES);
+                basicDocument = null;
+            }
+        } catch (e) {
+            errorText = String(e.message || e);
+        }
+        try {
+            if (basicDocument) basicDocument.close(SaveOptions.DONOTSAVECHANGES);
+            if (previousDocument) previousDocument.activate();
         } catch (e2) {
             if (!errorText) errorText = String(e2.message || e2);
         }
@@ -2631,31 +3322,67 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             return;
         }
 
-        var fillOptions = askFillOptions(illustratorTarget);
+        var colorChoices = collectColorChoices(targetDocument);
+        var fillOptions = askFillOptions(illustratorTarget, colorChoices);
         if (!fillOptions) return;
-        saveSettings(fillOptions);
+        saveSettings(fillOptions.settings);
 
         var filledCount = 0;
         for (var i = 0; i < targetFrames.length; i++) if (hasContent(targetFrames[i])) filledCount++;
         if (filledCount > 0 && !confirm(getLabel("confirm.replaceContent", { count: filledCount }), true, getLabel("dialog.title"))) return;
 
-        var patternFiles = makePatternFiles(illustratorTarget, targetDocument, targetFrames, fillOptions);
+        var patternFiles = makePatternFiles(illustratorTarget, targetDocument, targetFrames, fillOptions, colorChoices);
         if (!patternFiles) return;
         app.doScript(function () { placeAllPatterns(targetFrames, patternFiles); },
             ScriptLanguage.JAVASCRIPT, undefined, UndoModes.ENTIRE_SCRIPT, getLabel("undo.fill"));
     }
 
     /**
-     * パターンの一覧と見本を読み、ダイアログで選んでもらう。見本の画像は終わったら消す
+     * ダイアログで選んでもらう。まだ読んでいない参照元を選んだときは、読み込んでからダイアログを開き直す。
+     * ドキュメントの見本の画像は終わったら消す
      * @param {string} illustratorTarget - 送り先
-     * @returns {Object|null} 選んだ内容。キャンセルや失敗なら null
+     * @param {Array<Object>} colorChoices - 基本パターンに使えるカラー
+     * @returns {{settings: FillSettings, source: PatternSource}|null} 選んだ内容。キャンセルなら null
      */
-    function askFillOptions(illustratorTarget) {
+    function askFillOptions(illustratorTarget, colorChoices) {
+        var settings = loadSettings();
+        var patternSources = createPatternSources(illustratorTarget);
+        var currentSource = patternSources[0];
+        var dialogLocation = null;
         var sampleFolder = new Folder(Folder.temp.fsName + "/" + SCRIPT_NAME + "-" + new Date().getTime());
         sampleFolder.create();
+
+        /**
+         * 参照元を選んだ状態にする（必要なら読み込む）。読み込めなければ今のまま
+         * @param {PatternSource} source - 参照元
+         * @param {string} [preferredKey] - 読み込んだあとにあれば選ぶキー
+         * @returns {void}
+         */
+        function switchSource(source, preferredKey) {
+            if (!source.patterns) {
+                var loaded = loadPatternSource(patternSources, source, illustratorTarget, sampleFolder);
+                if (!loaded) return;
+                patternSources = loaded.sources;
+                source = findSourceByKey(patternSources, preferredKey) || loaded.source;
+            }
+            currentSource = source;
+        }
+
         try {
-            var sourceDocuments = readSourceDocuments(illustratorTarget, sampleFolder);
-            return sourceDocuments ? showOptionsDialog(sourceDocuments) : null;
+            /* 前回の参照元から始める。Illustrator が起動していなければ、起動を待たせずに基本パターンから
+               Start from the last source; when Illustrator is not running, start from the basic patterns instead of waiting */
+            var isDocumentKey = (settings.sourceKey.indexOf("document:") === 0);
+            var previousSource = findSourceByKey(patternSources, isDocumentKey ? "openDocuments" : settings.sourceKey);
+            if (previousSource && (previousSource.patterns || BridgeTalk.isRunning(illustratorTarget))) switchSource(previousSource, settings.sourceKey);
+
+            while (true) {
+                var answer = showOptionsDialog(patternSources, currentSource, settings, colorChoices, dialogLocation);
+                dialogLocation = answer.location;
+                if (answer.result === 1) return { settings: settings, source: answer.source };
+                if (answer.result !== RELOAD_RESULT) return null;
+                currentSource = findSourceByKey(patternSources, settings.sourceKey) || currentSource;
+                switchSource(answer.source);
+            }
         } finally {
             var sampleFiles = sampleFolder.getFiles("*.png");
             for (var i = 0; i < sampleFiles.length; i++) sampleFiles[i].remove();
@@ -2664,33 +3391,47 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     }
 
     /**
-     * Illustrator を用意し、パターンのあるドキュメントの一覧を読む（見本の画像も作る）
+     * Illustrator を用意し、パターンの一覧を読む（見本の画像も作る）
      * @param {string} illustratorTarget - 送り先
      * @param {Folder} sampleFolder - 見本の画像を置くフォルダー
-     * @returns {Array<Object>|null} 一覧。使えるパターンがなければ知らせて null
+     * @param {string} libraryPath - 読むライブラリのパス。空なら、開いているドキュメントを読む
+     * @returns {Array<Object>|null} パターンのあるドキュメントの一覧。失敗したら知らせて null
      */
-    function readSourceDocuments(illustratorTarget, sampleFolder) {
-        var job = { folderPath: sampleFolder.fsName, sampleSide: SAMPLE_SIDE_PT, resolution: SAMPLE_RESOLUTION, maxSampleCount: MAX_SAMPLE_COUNT };
+    function readPatternsFromIllustrator(illustratorTarget, sampleFolder, libraryPath) {
+        var job = {
+            folderPath: sampleFolder.fsName, libraryPath: libraryPath,
+            sampleSide: SAMPLE_SIDE_PT, resolution: SAMPLE_RESOLUTION, maxSampleCount: MAX_SAMPLE_COUNT
+        };
+        var listing = launchAndRun(illustratorTarget, listPatternsInIllustrator, "listPatternsInIllustrator", job, LIST_TIMEOUT_SECONDS, "progress.listing");
+        return listing ? listing.documents : null;
+    }
+
+    /**
+     * 進捗を出しながら、Illustrator を（必要なら起動して）動かす。失敗したら知らせて null
+     * @param {string} illustratorTarget - 送り先
+     * @param {Function} workerFunction - Illustrator で実行する関数
+     * @param {string} workerName - その関数の名前
+     * @param {Object} job - 関数に渡す引数
+     * @param {number} timeoutSeconds - 待つ上限（秒）
+     * @param {string} progressLabel - 進捗の文言のパス（{seconds} に経過秒数が入る）
+     * @returns {Object|null} 戻り値
+     */
+    function launchAndRun(illustratorTarget, workerFunction, workerName, job, timeoutSeconds, progressLabel) {
         var progress = createProgressWindow();
-        var listing = null;
         var isLaunched = false;
+        var result = null;
         try {
-            progress.update(getLabel("progress.listing"));
+            progress.update(getLabel(progressLabel, { seconds: 0 }));
             isLaunched = launchIllustrator(illustratorTarget, progress);
             if (isLaunched) {
-                listing = runInIllustrator(illustratorTarget, listPatternsInIllustrator, "listPatternsInIllustrator", job, LIST_TIMEOUT_SECONDS,
-                    function () { progress.update(getLabel("progress.listing")); });
+                result = runInIllustrator(illustratorTarget, workerFunction, workerName, job, timeoutSeconds,
+                    function (seconds) { progress.update(getLabel(progressLabel, { seconds: seconds })); });
             }
         } finally {
             progress.close();
         }
         if (!isLaunched) alert(getLabel("alert.launchTimeout"));
-        if (!listing) return null;
-        if (listing.documents.length === 0) {
-            alert(getLabel("alert.noPattern"));
-            return null;
-        }
-        return listing.documents;
+        return result;
     }
 
     /**
@@ -2698,32 +3439,57 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      * @param {string} illustratorTarget - 送り先
      * @param {Document} targetDocument - 対象のドキュメント
      * @param {Array<PageItem>} targetFrames - 対象
-     * @param {Object} fillOptions - ダイアログで選んだ内容
+     * @param {{settings: FillSettings, source: PatternSource}} fillOptions - ダイアログで選んだ内容
+     * @param {Array<Object>} colorChoices - 基本パターンに使えるカラー
      * @returns {Array<File>|null} 対象と同じ順の .ai。失敗したら null
      */
-    function makePatternFiles(illustratorTarget, targetDocument, targetFrames, fillOptions) {
+    function makePatternFiles(illustratorTarget, targetDocument, targetFrames, fillOptions, colorChoices) {
+        var settings = fillOptions.settings;
+        var source = fillOptions.source;
         var patternFolder = getPatternFolder(targetDocument);
         if (!patternFolder) return null;
         var patternFiles = reservePatternFiles(patternFolder, targetDocument, targetFrames.length);
-        var marginPt = fillOptions.marginMm * MM_TO_PT;
+        var marginPt = settings.marginMm * MM_TO_PT;
         var items = [];
         for (var i = 0; i < targetFrames.length; i++) {
             var frameSize = getFrameSize(targetFrames[i]);
             items.push({ width: frameSize.width + marginPt * 2, height: frameSize.height + marginPt * 2, path: patternFiles[i].fsName });
         }
-        var job = {
-            documentIndex: fillOptions.documentIndex, documentName: fillOptions.documentName, patternName: fillOptions.patternName,
-            scale: fillOptions.scale, angle: fillOptions.angle, items: items
-        };
-        var progress = createProgressWindow();
-        try {
-            var result = runInIllustrator(illustratorTarget, makePatternFilesInIllustrator, "makePatternFilesInIllustrator", job,
-                FILL_TIMEOUT_BASE_SECONDS + FILL_TIMEOUT_PER_ITEM_SECONDS * items.length,
-                function (seconds) { progress.update(getLabel("progress.making", { seconds: seconds })); });
-        } finally {
-            progress.close();
+        var timeoutSeconds = FILL_TIMEOUT_BASE_SECONDS + FILL_TIMEOUT_PER_ITEM_SECONDS * items.length;
+        var result;
+        if (source.kind === "basic") {
+            result = launchAndRun(illustratorTarget, makeBasicFilesInIllustrator, "makeBasicFilesInIllustrator",
+                createBasicJob(settings, colorChoices, items), timeoutSeconds, "progress.making");
+        } else {
+            var job = {
+                libraryPath: source.kind === "library" ? source.libraryFile.fsName : "",
+                documentIndex: source.kind === "document" ? source.documentIndex : 0, documentName: source.name,
+                patternName: settings.patternName, scale: settings.scale, angle: settings.angle,
+                expands: settings.expandsPattern, items: items
+            };
+            result = launchAndRun(illustratorTarget, makePatternFilesInIllustrator, "makePatternFilesInIllustrator", job, timeoutSeconds, "progress.making");
         }
         return result ? patternFiles : null;
+    }
+
+    /**
+     * 基本パターンを作る関数に渡す引数を組み立てる
+     * @param {FillSettings} settings - 設定
+     * @param {Array<Object>} colorChoices - 使えるカラー
+     * @param {Array<Object>} items - 作る .ai の大きさとパス
+     * @returns {Object} makeBasicFilesInIllustrator() の引数
+     */
+    function createBasicJob(settings, colorChoices, items) {
+        var basicPattern = BASIC_PATTERNS[0];
+        for (var i = 0; i < BASIC_PATTERNS.length; i++) if (BASIC_PATTERNS[i].key === settings.patternName) basicPattern = BASIC_PATTERNS[i];
+        var colorChoice = { space: "CMYK", values: [0, 0, 0, 100] };
+        for (var j = 0; j < colorChoices.length; j++) if (colorChoices[j].name === settings.colorName) colorChoice = colorChoices[j];
+        return {
+            shape: basicPattern.shape, angle: basicPattern.baseAngle + settings.angle,
+            size: settings.basicSizeMm * MM_TO_PT, pitch: settings.basicPitchMm * MM_TO_PT,
+            color: { space: colorChoice.space, values: colorChoice.values },
+            expands: settings.expandsPattern, items: items
+        };
     }
 
     main();
