@@ -13,9 +13,10 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 ### Features
 
 - Three kinds of sources
-  - Basic patterns: dots, staggered dots, and diagonal lines (rising or falling), with size, pitch and color
+  - Basic patterns: dots (grid, staggered, brick by row, brick by column, hexagon, random) and diagonal lines (rising or falling), with size, pitch and color
   - Libraries: the pattern libraries bundled with Illustrator, including the classic ones
   - Pattern swatches of documents open in Illustrator
+- Only dots that fit inside the object's shape are placed, so none are cut off at the edge (you can also keep overflowing dots)
 - Click a sample to choose a pattern
 - Set the scale, angle and outer margin
 - Optionally expand the pattern to regular paths
@@ -36,22 +37,35 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 #### Basic Pattern Settings (when the source is Basic Patterns)
 
 - Size: dot diameter or line width
-- Pitch: distance between the centers of neighboring dots or lines
+- Horizontal pitch: distance between the centers of neighboring dots or lines. Lines use this value only
+- Vertical pitch: center-to-center distance between dots above and below. With Link on, it equals the horizontal pitch. In the hexagonal layout, rows are about 87% of this apart
 - Color: a swatch of the InDesign document (CMYK or RGB). Spot colors are converted to their CMYK or RGB values
+
+#### Dot Settings (when a dot pattern is selected)
+
+- Size jitter: varies the dot size. Dots shrink from the given diameter by up to this percentage (0-90%)
+- Density: share of the randomly placed dots to keep. Used only by Dots (Random)
+- Offset: fits the dots inside the object's shape offset by this amount. Negative values shrink it; positive values allow overflow
+- Keep Overflowing Dots: keeps dots that cross the edge, cropped by the object's shape. Offset is not used
+- Reshuffle: draws a new random arrangement and size jitter
 
 #### Options
 
 - Scale: scales only the pattern (1-1000%). Not used for the basic patterns
-- Angle: rotates only the pattern. For a rotated object, the angle is relative to the object. For diagonal lines it is added to their 45 degrees
-- Outer margin: makes the artwork larger than the object, so the pattern still covers it if you enlarge the object a little
-- Expand Pattern: saves the pattern fill (strokes for the basic patterns) as regular paths. You can edit each shape in Illustrator, but it is no longer a pattern fill
+- Angle: rotates only the pattern. For a rotated object, the angle is relative to the object. For diagonal lines it is added to their 45 degrees. Not used by Dots (Random)
+- Outer margin: makes the artwork larger than the object, so the pattern still covers it if you enlarge the object a little. For dots, it is used only with Keep Overflowing Dots
+- Expand Pattern: saves the pattern fill (strokes for the diagonal lines) as regular paths. You can edit each shape in Illustrator, but it is no longer a pattern fill. Dots are always regular paths (circles)
 
 ### Notes and limitations
 
 - The .ai files are saved in a "Links" folder next to the InDesign document (created if missing). Existing files are never overwritten.
 - File names use only letters, digits and hyphens: "document-pattern-01.ai". Other characters in the document name, such as Japanese, are dropped; if nothing is left, the name is "pattern-01.ai".
-- A sample shows an area of about 42 mm square at 100%. It does not reflect the scale and angle. Samples of the basic patterns are schematic: they show only the size-to-pitch ratio and the color.
+- A sample shows an area of about 42 mm square at 100%. It does not reflect the scale and angle. Samples of diagonal lines are schematic: they show only the width-to-pitch ratio and the color. Samples of dots reflect every setting except the offset and overflow.
 - Library samples are made in Illustrator the first time you choose the library and kept in `~/Library/Application Support/IdPatternFill/samples`, so they appear at once from then on.
+- Dots are arranged around the object's center so that as many as possible fit (above 10,000 dots, one is simply placed at the center).
+- The limit is about 50,000 dots per object (10,000 for random).
+- Corner options such as rounded corners are taken into account for rectangles only. On other shapes, dots may be cut off at such corners.
+- Changing the object's shape or size after placing does not rearrange the dots. Run the script again.
 - When the color is RGB, the .ai of a basic pattern is an RGB document.
 - Nothing proceeds while a dialog is open in Illustrator. Close it before running the script.
 - Expand Pattern merges the art into regular paths without clipping masks. In patterns with gradients, the gradient areas become 300 ppi images.
@@ -68,13 +82,14 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 | Item | Value |
 | --- | --- |
 | File | `jsx/frame/IdPatternFill.jsx` |
-| Version | v1.1.0 |
+| Version | v1.2.0 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-31 |
 | Last updated | 2026-12-31 |
 
 ### Update History
 
+- v1.2.0 (2026-12-31) Added brick (row and column), hexagon and random layouts for dots, and placed only the dots that fit inside the object's shape. Added vertical pitch, size jitter, density and offset
 - v1.1.0 (2026-12-31) Added Source, with basic patterns (dots and diagonal lines) and the pattern libraries bundled with Illustrator. Added Expand Pattern
 - v1.0.0 (2026-12-31) First release
 

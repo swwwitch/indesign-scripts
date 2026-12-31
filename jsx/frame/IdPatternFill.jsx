@@ -15,7 +15,7 @@ Name=選択したオブジェクトに Illustrator のパターンを貼り込�
 Name[en]=Fill the selected objects with an Illustrator pattern
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.1.0
+Version=1.2.0
 Release-Date=2026-12-31
 Tags=frame,フレーム
 X-com.swwwitch-Script-Name=IdPatternFill
@@ -76,7 +76,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.1.0",
+    "Version": "1.2.0",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-12-31",
     "Name": "選択したオブジェクトに Illustrator のパターンを貼り込む",
@@ -124,6 +124,11 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     var DEFAULT_ANGLE = 0;                /* 角度の初期値（°）/ default angle (degrees) */
     var DEFAULT_BASIC_SIZE_MM = 1;        /* 基本パターンのドットの直径・斜線の太さの初期値（mm）/ default dot diameter and line width (mm) */
     var DEFAULT_BASIC_PITCH_MM = 3;       /* 基本パターンの間隔の初期値（中心から中心まで、mm）/ default pitch, center to center (mm) */
+    var DEFAULT_LINKS_PITCH = true;       /* 横と縦の間隔の［連動］の初期値 / horizontal and vertical pitch are linked by default */
+    var DEFAULT_SIZE_JITTER = 0;          /* ドットの大きさのゆらぎの初期値（％）/ default size jitter of the dots (%) */
+    var DEFAULT_DENSITY = 100;            /* ランダムのドットの密度の初期値（％）/ default density of random dots (%) */
+    var DEFAULT_OFFSET_MM = 0;            /* ドットを収める形のオフセットの初期値（mm）/ default offset of the shape that holds the dots (mm) */
+    var DEFAULT_KEEPS_OVERFLOW = false;   /* ［はみ出すドットも残す］の初期値 / Keep Overflowing Dots is off by default */
     var DEFAULT_EXPANDS_PATTERN = false;  /* ［パターンを拡張］の初期値 / Expand Pattern is off by default */
     var DEFAULT_COLOR_NAME = "Black";     /* 基本パターンのカラーの初期値（スウォッチ名）/ default swatch for the basic patterns */
     var DEFAULT_MARGIN_MM = 3;            /* オブジェクトの外側に足す余白の初期値（mm）/ default margin around the object (mm) */
@@ -141,13 +146,23 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     var FILL_TIMEOUT_BASE_SECONDS = 60;   /* .ai の作成を待つ上限（基本）/ base time limit for making the files */
     var FILL_TIMEOUT_PER_ITEM_SECONDS = 30; /* .ai の作成を待つ上限（1つごとに足す）/ added per object */
     var POLL_INTERVAL_MS = 100;
+    var MAX_DOT_COUNT = 50000;            /* ドットの数の上限（オブジェクト1つあたり）/ upper limit of dots per object */
+    var MAX_RANDOM_DOT_COUNT = 10000;     /* ランダムのドットの数の上限。1つにつき何度も位置を試すので少なめ / lower for random, which tries many positions */
+    var MAX_CENTERING_DOT_COUNT = 10000;  /* 中央の置き方を試して選ぶ、ドットの数の上限 / up to this many dots, the best centering is searched for */
+    var MAX_SIZE_JITTER = 90;             /* 大きさのゆらぎの上限（％）/ upper limit of the size jitter (%) */
+    var DOT_SAMPLE_PITCH_COUNT = 5;       /* ドットの見本の一辺に入れる間隔の数 / pitches along one side of a dot sample */
     var RELOAD_RESULT = 2;                /* ダイアログの戻り値：参照元を読み込んでから開き直す / dialog result: load the source, then reopen */
     /* 付属のパターンライブラリの場所（Illustrator のプリセットの言語フォルダーからの相対パス）/ bundled pattern libraries, relative to the presets' language folder */
     var LIBRARY_SUBPATHS = ["スウォッチ/パターン", "Swatches/Patterns"];
-    /* 基本パターン。baseAngle は並べる向き（°）で、［角度］はこれに足す / basic patterns; the Angle option is added to baseAngle */
+    /* 基本パターン。baseAngle は並べる向き（°）で、［角度］はこれに足す。layout はドットの並べ方
+       Basic patterns; the Angle option is added to baseAngle. layout is how the dots are arranged */
     var BASIC_PATTERNS = [
-        { key: "dotGrid", shape: "dot", baseAngle: 0 },
-        { key: "dotStaggered", shape: "dot", baseAngle: 45 },
+        { key: "dotGrid", shape: "dot", layout: "grid", baseAngle: 0 },
+        { key: "dotStaggered", shape: "dot", layout: "grid", baseAngle: 45 },
+        { key: "dotBrick", shape: "dot", layout: "brick", baseAngle: 0 },
+        { key: "dotBrickVertical", shape: "dot", layout: "brickVertical", baseAngle: 0 },
+        { key: "dotHexagon", shape: "dot", layout: "hexagon", baseAngle: 0 },
+        { key: "dotRandom", shape: "dot", layout: "random", baseAngle: 0 },
         { key: "lineRising", shape: "line", baseAngle: 45 },
         { key: "lineFalling", shape: "line", baseAngle: -45 }
     ];
@@ -159,7 +174,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     var SAMPLE_CELL_INSET = 4;            /* 選択の枠と見本の間 / gap between the selection frame and the sample */
     var SAMPLE_CELL_SPACING = 4;
     var SAMPLE_COLUMNS = 4;
-    var SAMPLE_ROWS = 3;                  /* 一度に見える行数。多いときはスクロール / visible rows; scrolls when there are more */
+    var SAMPLE_ROWS = 5;                  /* 一度に見える行数。多いときはスクロール / visible rows; scrolls when there are more */
     var SAMPLE_SCROLLBAR_WIDTH = 16;
     var FIELD_LABEL_WIDTH = 110;
     var COLOR_LIST_WIDTH = 190;
@@ -1082,12 +1097,17 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         panel: {
             pattern: { ja: "パターン", en: "Pattern" },
             basic: { ja: "基本パターンの設定", en: "Basic Pattern Settings" },
+            dots: { ja: "ドットの設定", en: "Dot Settings" },
             options: { ja: "オプション", en: "Options" }
         },
         fieldLabel: {
             source: { ja: "参照元", en: "Source" },
             basicSize: { ja: "直径・太さ", en: "Size" },
-            basicPitch: { ja: "間隔", en: "Pitch" },
+            basicPitch: { ja: "間隔（横）", en: "Horizontal pitch" },
+            basicPitchY: { ja: "間隔（縦）", en: "Vertical pitch" },
+            sizeJitter: { ja: "大きさのゆらぎ", en: "Size jitter" },
+            density: { ja: "密度", en: "Density" },
+            offset: { ja: "オフセット", en: "Offset" },
             basicColor: { ja: "カラー", en: "Color" },
             scale: { ja: "拡大・縮小率", en: "Scale" },
             angle: { ja: "角度", en: "Angle" },
@@ -1100,15 +1120,37 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 en: "Basic patterns, Illustrator's bundled pattern libraries, or documents open in Illustrator"
             },
             basicSize: { ja: "ドットの直径、または斜線の太さ", en: "Dot diameter or line width" },
-            basicPitch: { ja: "ドット・斜線の中心から、隣の中心までの距離", en: "Distance between the centers of neighboring dots or lines" },
+            basicPitch: {
+                ja: "ドット・斜線の中心から、隣の中心までの距離。斜線では、この値だけを使います",
+                en: "Distance between the centers of neighboring dots or lines. Lines use this value only"
+            },
+            basicPitchY: {
+                ja: "上下に隣り合うドットの、中心から中心までの距離。六角形では、行の間がこの値の約87%になります",
+                en: "Center-to-center distance between dots above and below. In the hexagonal layout, rows are about 87% of this apart"
+            },
+            linksPitch: { ja: "縦の間隔を、横の間隔と同じにします", en: "Keeps the vertical pitch equal to the horizontal pitch" },
+            sizeJitter: {
+                ja: "ドットの大きさをばらつかせます。指定した直径から、この割合まで小さくなります",
+                en: "Varies the dot size. Dots shrink from the given diameter by up to this percentage"
+            },
+            density: { ja: "ランダムに並べたドットのうち、残す割合", en: "Share of the randomly placed dots to keep" },
+            offset: {
+                ja: "オブジェクトの形をこの量だけオフセットした内側に、ドットを収めます。負の値で内側に縮め、正の値でははみ出しを許します",
+                en: "Fits the dots inside the object's shape offset by this amount. Negative values shrink it; positive values allow overflow"
+            },
+            keepsOverflow: {
+                ja: "オブジェクトの形からはみ出すドットも残し、形で切り抜きます。オフのときは、形に収まるドットだけを並べます",
+                en: "Keeps dots that cross the object's edge, cropped by the shape. When off, only dots that fit inside are placed"
+            },
+            reshuffle: { ja: "ランダムな並びと大きさのゆらぎを引き直します", en: "Draws a new random arrangement and size jitter" },
             basicColor: { ja: "InDesign のドキュメントのスウォッチ（CMYK・RGB）から選びます", en: "Swatches of the InDesign document (CMYK and RGB)" },
             margin: {
                 ja: "オブジェクトより大きめに作る幅。あとでオブジェクトを広げたときに、柄が足りなくなるのを防ぎます",
                 en: "Makes the artwork larger than the object, so the pattern still covers it when you enlarge the object a little"
             },
             expandsPattern: {
-                ja: "パターンの塗り（基本パターンは線）を、通常のパスに変換して保存します。Illustrator で柄を1つずつ編集できますが、パターンの塗りには戻せません",
-                en: "Saves the pattern fill (strokes for the basic patterns) as regular paths. You can edit each shape in Illustrator, but it is no longer a pattern fill"
+                ja: "パターンの塗り（斜線は線）を、通常のパスに変換して保存します。Illustrator で柄を1つずつ編集できますが、パターンの塗りには戻せません。ドットは、いつも通常のパスです",
+                en: "Saves the pattern fill (strokes for the diagonal lines) as regular paths. You can edit each shape in Illustrator, but it is no longer a pattern fill. Dots are always regular paths"
             },
             stepUp: {
                 ja: "値を増やす（shift＋クリックで10の倍数へ、option＋クリックで0.1ずつ）",
@@ -1122,19 +1164,26 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             stepDownInteger: { ja: "値を減らす（shift＋クリックで10の倍数へ）", en: "Decrease (Shift-click to snap to 10s)" }
         },
         checkbox: {
-            expandsPattern: { ja: "パターンを拡張", en: "Expand Pattern" }
+            expandsPattern: { ja: "パターンを拡張", en: "Expand Pattern" },
+            linksPitch: { ja: "連動", en: "Link" },
+            keepsOverflow: { ja: "はみ出すドットも残す", en: "Keep Overflowing Dots" }
         },
         source: {
             basic: { ja: "基本パターン", en: "Basic Patterns" },
             openDocuments: { ja: "Illustrator で開いているドキュメント...", en: "Documents Open in Illustrator..." }
         },
         basicPattern: {
-            dotGrid: { ja: "ドット", en: "Dots" },
+            dotGrid: { ja: "ドット（グリッド）", en: "Dots (Grid)" },
             dotStaggered: { ja: "ドット（千鳥）", en: "Dots (Staggered)" },
+            dotBrick: { ja: "ドット（レンガ状・横）", en: "Dots (Brick by Row)" },
+            dotBrickVertical: { ja: "ドット（レンガ状・縦）", en: "Dots (Brick by Column)" },
+            dotHexagon: { ja: "ドット（六角形）", en: "Dots (Hexagon)" },
+            dotRandom: { ja: "ドット（ランダム）", en: "Dots (Random)" },
             lineRising: { ja: "斜線（右上がり）", en: "Diagonal Lines (Rising)" },
             lineFalling: { ja: "斜線（右下がり）", en: "Diagonal Lines (Falling)" }
         },
         button: {
+            reshuffle: { ja: "再配置", en: "Reshuffle" },
             cancel: { ja: "キャンセル", en: "Cancel" },
             ok: { ja: "OK", en: "OK" }
         },
@@ -1172,6 +1221,15 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 en: "Illustrator did not respond.\nCheck whether a dialog is open in Illustrator."
             },
             sourceChanged: { ja: "選んだドキュメントかパターンが見つかりません。", en: "The chosen document or pattern was not found." },
+            tooManyDots: {
+                ja: "ドットの数が多すぎます（約{count}個）。\n{limit}個以下になるように、間隔を広げてください。",
+                en: "There would be too many dots (about {count}).\nIncrease the pitch to bring them down to {limit} or fewer."
+            },
+            noDotFits: {
+                ja: "{count}個のオブジェクトには、収まるドットがないため、何も配置していません。\n直径を小さくするか、［はみ出すドットも残す］をオンにしてください。",
+                en: "Nothing was placed in {count} objects because no dot fits inside.\nReduce the size, or turn on Keep Overflowing Dots."
+            },
+            writeFailed: { ja: "作業用のファイルを書き出せませんでした。\n{path}", en: "A working file could not be written.\n{path}" },
             folderFailed: { ja: "フォルダーを作れませんでした。\n{path}", en: "The folder could not be created.\n{path}" },
             placeFailed: { ja: "{count}個のオブジェクトに配置できませんでした。\n{message}", en: "The pattern could not be placed in {count} objects.\n{message}" }
         },
@@ -1995,7 +2053,14 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      * @property {number} angle - 角度（°）
      * @property {number} marginMm - 外側の余白（mm）
      * @property {number} basicSizeMm - 基本パターンの直径・太さ（mm）
-     * @property {number} basicPitchMm - 基本パターンの間隔（mm）
+     * @property {number} basicPitchMm - 基本パターンの間隔（mm）。ドットでは横の間隔
+     * @property {number} basicPitchYMm - ドットの縦の間隔（mm）
+     * @property {boolean} linksPitch - 縦の間隔を横と同じにするなら true
+     * @property {number} sizeJitter - ドットの大きさのゆらぎ（％）
+     * @property {number} density - ランダムのドットの密度（％）
+     * @property {number} offsetMm - ドットを収める形のオフセット（mm）
+     * @property {boolean} keepsOverflow - 形からはみ出すドットも残すなら true
+     * @property {number} randomSeed - 乱数の種（保存しない。実行するたびに変える）
      * @property {string} colorName - 基本パターンのカラー（スウォッチ名）
      * @property {boolean} expandsPattern - 通常のパスに変換するなら true
      */
@@ -2007,6 +2072,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     function loadSettings() {
         var savedValues = String(app.extractLabel(SCRIPT_NAME) || "").split("\t");
         function numberAt(index, defaultValue) { return readNumber(savedValues[index], defaultValue); }
+        function flagAt(index, defaultValue) { return savedValues[index] ? savedValues[index] === "true" : defaultValue; }
         return {
             scale: numberAt(0, DEFAULT_SCALE),
             angle: numberAt(1, DEFAULT_ANGLE),
@@ -2016,7 +2082,14 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             basicSizeMm: numberAt(5, DEFAULT_BASIC_SIZE_MM),
             basicPitchMm: numberAt(6, DEFAULT_BASIC_PITCH_MM),
             colorName: savedValues[7] || DEFAULT_COLOR_NAME,
-            expandsPattern: savedValues[8] ? savedValues[8] === "true" : DEFAULT_EXPANDS_PATTERN
+            expandsPattern: flagAt(8, DEFAULT_EXPANDS_PATTERN),
+            basicPitchYMm: numberAt(9, numberAt(6, DEFAULT_BASIC_PITCH_MM)),
+            linksPitch: flagAt(10, DEFAULT_LINKS_PITCH),
+            sizeJitter: numberAt(11, DEFAULT_SIZE_JITTER),
+            density: numberAt(12, DEFAULT_DENSITY),
+            offsetMm: numberAt(13, DEFAULT_OFFSET_MM),
+            keepsOverflow: flagAt(14, DEFAULT_KEEPS_OVERFLOW),
+            randomSeed: createRandomSeed()
         };
     }
 
@@ -2027,7 +2100,485 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      */
     function saveSettings(settings) {
         app.insertLabel(SCRIPT_NAME, [settings.scale, settings.angle, settings.marginMm, settings.patternName, settings.sourceKey,
-            settings.basicSizeMm, settings.basicPitchMm, settings.colorName, settings.expandsPattern].join("\t"));
+            settings.basicSizeMm, settings.basicPitchMm, settings.colorName, settings.expandsPattern,
+            settings.basicPitchYMm, settings.linksPitch, settings.sizeJitter, settings.density, settings.offsetMm, settings.keepsOverflow].join("\t"));
+    }
+
+    // =========================================
+    // ドットの配置 / Dot placement
+    // =========================================
+    /* 並べ方・ランダムの置き方は、ai-scripts の TileInsideShape.jsx（オブジェクトの内側に敷き詰め）をもとに、タイルを円に限ったもの
+       The layouts and the random placement come from TileInsideShape.jsx in ai-scripts, reduced to circular tiles */
+
+    /* 並べ方ごとのずらし方（"rows" は1行おきに横、"columns" は1列おきに縦）
+       How each layout offsets: "rows" shifts every other row, "columns" every other column */
+    var BRICK_DIRECTIONS = { brick: "rows", brickVertical: "columns", hexagon: "rows" };
+    var HEXAGON_ROW_RATIO = Math.sqrt(3) / 2; /* 六角形で行の送りに掛ける比率 / row step ratio of the hexagonal layout */
+    var RANDOM_ATTEMPTS_PER_CELL = 20;    /* ランダムで、マス1つあたりに位置を試す回数 / positions tried per grid cell when placing at random */
+    var CURVE_FLATTEN_STEPS = 16;         /* 曲線の区間を折れ線に分ける数 / line segments per curved segment */
+    var EDGE_TOLERANCE = 0.001;           /* 輪郭にちょうど接するドットを残すための許容値 / keeps dots that just touch the outline */
+    var CIRCLE_HANDLE_RATIO = 0.5522847498; /* 円を4本のベジェ曲線で描くときのハンドルの比率 / Bezier handle ratio for a circle */
+
+    /**
+     * @typedef {Object} DotShape - ドットを収める形。中心が原点、Y は上が正
+     * @property {number} width - 幅
+     * @property {number} height - 高さ
+     * @property {Array<{x1: number, y1: number, x2: number, y2: number}>} edges - 輪郭の辺
+     */
+
+    /**
+     * @typedef {Object} DotLayout - ドットの並べ方。長さの単位は DotShape と同じ
+     * @property {string} type - "grid"・"brick"・"brickVertical"・"hexagon"・"random"
+     * @property {number} size - 直径
+     * @property {number} pitchX - 横の間隔（中心から中心まで）
+     * @property {number} pitchY - 縦の間隔（中心から中心まで）
+     * @property {number} angle - 並びの角度（°、反時計回りが正）
+     * @property {number} sizeJitter - 大きさのゆらぎ（％）
+     * @property {number} density - 密度（％、ランダムのときだけ使う）
+     * @property {number} seed - 乱数の種
+     * @property {number} offset - 形を広げる量（負の値で内側に縮める）
+     * @property {boolean} keepsOverflow - 形からはみ出すドットも残すなら true
+     */
+
+    /**
+     * 種から毎回同じ順に 0 以上 1 未満の乱数を返す関数を作る
+     * @param {number} seed - 種（1〜2147483646 の整数）
+     * @returns {Function} 呼ぶたびに次の乱数を返す関数
+     */
+    function createSeededRandom(seed) {
+        var state = seed;
+        return function () {
+            /* Park-Miller 法。積は 2^53 未満なので誤差は出ない / Park-Miller; the product stays below 2^53, so it is exact */
+            state = (state * 16807) % 2147483647;
+            return (state - 1) / 2147483646;
+        };
+    }
+
+    /**
+     * 種から、用途ごとに別の乱数列を引くための種を作る
+     * @param {number} seed - 元の種
+     * @param {number} salt - 用途ごとの番号
+     * @returns {number} 新しい種
+     */
+    function deriveSeed(seed, salt) {
+        return ((seed - 1 + salt * 7919) % 2147483646) + 1;
+    }
+
+    /**
+     * ランダムな並びの種を新しく作る
+     * @returns {number} 種（1〜2147483646 の整数）
+     */
+    function createRandomSeed() {
+        return Math.floor(Math.random() * 2147483646) + 1;
+    }
+
+    /**
+     * 整数が奇数か判定する（負の数も扱う）
+     * @param {number} value - 整数
+     * @returns {boolean} 奇数なら true
+     */
+    function isOdd(value) {
+        return value % 2 !== 0;
+    }
+
+    /**
+     * 頂点を順に結ぶ辺を足す（最後の頂点と最初の頂点も結ぶ）
+     * @param {Array<Object>} edges - 足す先
+     * @param {Array<Array<number>>} points - 頂点の [x, y]
+     * @returns {void}
+     */
+    function appendEdges(edges, points) {
+        for (var i = 0; i < points.length; i++) {
+            var next = points[(i + 1) % points.length];
+            if (points[i][0] === next[0] && points[i][1] === next[1]) continue;
+            edges.push({ x1: points[i][0], y1: points[i][1], x2: next[0], y2: next[1] });
+        }
+    }
+
+    /**
+     * 長方形の DotShape を作る
+     * @param {number} width - 幅
+     * @param {number} height - 高さ
+     * @returns {DotShape} 形
+     */
+    function createRectangleShape(width, height) {
+        var edges = [];
+        appendEdges(edges, [[-width / 2, -height / 2], [width / 2, -height / 2], [width / 2, height / 2], [-width / 2, height / 2]]);
+        return { width: width, height: height, edges: edges };
+    }
+
+    /**
+     * ベジェ曲線を折れ線の頂点にして足す（始点は含めない）
+     * @param {Array<Array<number>>} points - 足す先
+     * @param {Array<number>} start - 始点
+     * @param {Array<number>} startHandle - 始点側のハンドル
+     * @param {Array<number>} endHandle - 終点側のハンドル
+     * @param {Array<number>} end - 終点
+     * @returns {void}
+     */
+    function appendCurve(points, start, startHandle, endHandle, end) {
+        for (var i = 1; i <= CURVE_FLATTEN_STEPS; i++) {
+            var t = i / CURVE_FLATTEN_STEPS;
+            var u = 1 - t;
+            points.push([
+                u * u * u * start[0] + 3 * u * u * t * startHandle[0] + 3 * u * t * t * endHandle[0] + t * t * t * end[0],
+                u * u * u * start[1] + 3 * u * u * t * startHandle[1] + 3 * u * t * t * endHandle[1] + t * t * t * end[1]
+            ]);
+        }
+    }
+
+    /**
+     * オブジェクトの形を、回転・反転する前の向きの DotShape にする。長方形の角の形（角丸など）も反映する
+     * @param {PageItem} frame - 対象
+     * @returns {DotShape} 形（pt）
+     */
+    function readFrameShape(frame) {
+        var frameSize = getFrameSize(frame);
+        var scriptPreferences = app.scriptPreferences;
+        var previousUnit = scriptPreferences.measurementUnit;
+        var contours = [];
+        var cornerRadii = null;
+        scriptPreferences.measurementUnit = MeasurementUnits.POINTS;
+        try {
+            for (var i = 0; i < frame.paths.length; i++) contours.push(flattenFramePath(frame, frame.paths[i]));
+            if (frame.constructor.name === "Rectangle" && contours.length === 1 && contours[0].length === 4) cornerRadii = readCorners(frame);
+        } finally {
+            scriptPreferences.measurementUnit = previousUnit;
+        }
+
+        /* 内側の座標は拡大・縮小の前の値で、原点もページによって異なるので、外接矩形を実際の大きさに合わせる
+           Inner coordinates ignore scaling and their origin depends on the page, so fit the bounds to the real size */
+        var bounds = getPointsBounds(contours);
+        var scaleX = frameSize.width / (bounds.right - bounds.left);
+        var scaleY = frameSize.height / (bounds.bottom - bounds.top);
+        var edges = [];
+        for (var j = 0; j < contours.length; j++) {
+            for (var k = 0; k < contours[j].length; k++) {
+                var point = contours[j][k];
+                contours[j][k] = [(point[0] - (bounds.left + bounds.right) / 2) * scaleX, ((bounds.top + bounds.bottom) / 2 - point[1]) * scaleY];
+            }
+            appendEdges(edges, cornerRadii ? createCorneredRectangle(frameSize.width, frameSize.height, cornerRadii) : contours[j]);
+        }
+        return { width: frameSize.width, height: frameSize.height, edges: edges };
+    }
+
+    /**
+     * パスを、オブジェクトの内側の座標の折れ線にする
+     * @param {PageItem} frame - パスを持つオブジェクト
+     * @param {Path} framePath - パス
+     * @returns {Array<Array<number>>} 頂点の [x, y]
+     */
+    function flattenFramePath(frame, framePath) {
+        function toInner(point) { return frame.resolve([[point[0], point[1]], 0], CoordinateSpaces.INNER_COORDINATES, true)[0]; }
+        var pathPoints = framePath.pathPoints.everyItem().getElements();
+        var anchors = [];
+        for (var i = 0; i < pathPoints.length; i++) {
+            anchors.push({
+                anchor: toInner(pathPoints[i].anchor),
+                left: toInner(pathPoints[i].leftDirection),
+                right: toInner(pathPoints[i].rightDirection)
+            });
+        }
+        var points = [];
+        for (var j = 0; j < anchors.length; j++) {
+            var from = anchors[j];
+            var to = anchors[(j + 1) % anchors.length];
+            var isStraight = getDistance(from.anchor, from.right) < EDGE_TOLERANCE && getDistance(to.anchor, to.left) < EDGE_TOLERANCE;
+            /* 開いたパスは、塗りと同じく始点と終点を直線で結ぶ / an open path is closed with a straight line, as its fill is */
+            if (j === anchors.length - 1 && framePath.pathType === PathType.OPEN_PATH) isStraight = true;
+            if (isStraight) points.push(to.anchor);
+            else appendCurve(points, from.anchor, from.right, to.left, to.anchor);
+        }
+        return points;
+    }
+
+    /**
+     * 頂点の外接矩形を返す
+     * @param {Array<Array<Array<number>>>} contours - 輪郭ごとの頂点
+     * @returns {{left: number, top: number, right: number, bottom: number}} 外接矩形（top が小さい値）
+     */
+    function getPointsBounds(contours) {
+        var bounds = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+        for (var i = 0; i < contours.length; i++) {
+            for (var j = 0; j < contours[i].length; j++) {
+                bounds.left = Math.min(bounds.left, contours[i][j][0]);
+                bounds.right = Math.max(bounds.right, contours[i][j][0]);
+                bounds.top = Math.min(bounds.top, contours[i][j][1]);
+                bounds.bottom = Math.max(bounds.bottom, contours[i][j][1]);
+            }
+        }
+        return bounds;
+    }
+
+    /**
+     * 長方形の角の形と大きさを読む
+     * @param {Rectangle} frame - 長方形
+     * @returns {Array<{option: CornerOptions, radius: number}>} 左上・右上・右下・左下の順（pt）
+     */
+    function readCorners(frame) {
+        return [
+            { option: frame.topLeftCornerOption, radius: frame.topLeftCornerRadius },
+            { option: frame.topRightCornerOption, radius: frame.topRightCornerRadius },
+            { option: frame.bottomRightCornerOption, radius: frame.bottomRightCornerRadius },
+            { option: frame.bottomLeftCornerOption, radius: frame.bottomLeftCornerRadius }
+        ];
+    }
+
+    /**
+     * 角の形を反映した長方形の頂点を作る（中心が原点、Y は上が正）
+     * @param {number} width - 幅
+     * @param {number} height - 高さ
+     * @param {Array<Object>} corners - readCorners() の結果
+     * @returns {Array<Array<number>>} 頂点の [x, y]
+     */
+    function createCorneredRectangle(width, height, corners) {
+        /* 左上から時計回り。inward は前の角へ、outward は次の角へ向かう単位ベクトル
+           Clockwise from the top left; inward points to the previous corner and outward to the next */
+        var layouts = [
+            { x: -1, y: 1, inward: [0, -1], outward: [1, 0] },
+            { x: 1, y: 1, inward: [-1, 0], outward: [0, -1] },
+            { x: 1, y: -1, inward: [0, 1], outward: [-1, 0] },
+            { x: -1, y: -1, inward: [1, 0], outward: [0, 1] }
+        ];
+        var points = [];
+        for (var i = 0; i < layouts.length; i++) {
+            var layout = layouts[i];
+            var corner = [layout.x * width / 2, layout.y * height / 2];
+            var radius = Math.min(corners[i].radius, width / 2, height / 2);
+            if (corners[i].option === CornerOptions.NONE || !(radius > 0)) {
+                points.push(corner);
+                continue;
+            }
+            var offsetFromCorner = function (inwardLength, outwardLength) {
+                return [corner[0] + layout.inward[0] * inwardLength + layout.outward[0] * outwardLength,
+                    corner[1] + layout.inward[1] * inwardLength + layout.outward[1] * outwardLength];
+            };
+            var start = offsetFromCorner(radius, 0);
+            var end = offsetFromCorner(0, radius);
+            var handleLength = radius * CIRCLE_HANDLE_RATIO;
+            points.push(start);
+            if (corners[i].option === CornerOptions.ROUNDED_CORNER) {
+                appendCurve(points, start, offsetFromCorner(radius - handleLength, 0), offsetFromCorner(0, radius - handleLength), end);
+            } else if (corners[i].option === CornerOptions.INVERSE_ROUNDED_CORNER) {
+                appendCurve(points, start, offsetFromCorner(radius, handleLength), offsetFromCorner(handleLength, radius), end);
+            } else {
+                /* 飾り・内側に凹んだ角は、四角く欠けた形とみなす / fancy and inset corners count as a square notch */
+                if (corners[i].option !== CornerOptions.BEVEL_CORNER) points.push(offsetFromCorner(radius, radius));
+                points.push(end);
+            }
+        }
+        return points;
+    }
+
+    /**
+     * 円が形に収まるか判定する。中心から輪郭までの最短距離を、中心が形の外なら負にして、半径と比べる
+     * @param {DotShape} shape - 形
+     * @param {number} x - 中心の X 座標
+     * @param {number} y - 中心の Y 座標
+     * @param {number} radius - 半径
+     * @param {DotLayout} dotLayout - 並べ方（offset と keepsOverflow を使う）
+     * @returns {boolean} 残すなら true（はみ出すドットも残すときは、少しでも形にかかれば true）
+     */
+    function isDotFitting(shape, x, y, radius, dotLayout) {
+        var reach = dotLayout.keepsOverflow ? radius : dotLayout.offset - radius + EDGE_TOLERANCE;
+        /* 外接矩形だけでわかるものを先に除く / drop what the bounds alone can rule out */
+        if (Math.abs(x) > shape.width / 2 + reach || Math.abs(y) > shape.height / 2 + reach) return false;
+        var nearestSquare = Infinity;
+        var isInside = false;
+        for (var i = 0; i < shape.edges.length; i++) {
+            var edge = shape.edges[i];
+            var dx = edge.x2 - edge.x1;
+            var dy = edge.y2 - edge.y1;
+            var fromX = x - edge.x1;
+            var fromY = y - edge.y1;
+            if ((edge.y1 > y) !== (edge.y2 > y) && fromX < dx * fromY / dy) isInside = !isInside;
+            var position = (fromX * dx + fromY * dy) / (dx * dx + dy * dy);
+            if (position < 0) position = 0;
+            else if (position > 1) position = 1;
+            var gapX = fromX - dx * position;
+            var gapY = fromY - dy * position;
+            var square = gapX * gapX + gapY * gapY;
+            if (square < nearestSquare) nearestSquare = square;
+        }
+        return (isInside ? Math.sqrt(nearestSquare) : -Math.sqrt(nearestSquare)) + reach > 0;
+    }
+
+    /**
+     * 形を覆うのに必要なマスの数を見積もる（多すぎるときに、計算の前に止めるため）
+     * @param {DotShape} shape - 形
+     * @param {DotLayout} dotLayout - 並べ方
+     * @returns {number} マスの数
+     */
+    function estimateDotCount(shape, dotLayout) {
+        var rowRatio = dotLayout.type === "hexagon" ? HEXAGON_ROW_RATIO : 1;
+        return shape.width * shape.height / (dotLayout.pitchX * dotLayout.pitchY * rowRatio);
+    }
+
+    /**
+     * 並べ方に応じて、ドットの位置と大きさを決める
+     * @param {DotShape} shape - 形
+     * @param {DotLayout} dotLayout - 並べ方
+     * @returns {Array<{x: number, y: number, radius: number}>} ドット
+     */
+    function computeDots(shape, dotLayout) {
+        if (dotLayout.type === "random") return computeRandomDots(shape, dotLayout);
+        /* 数が多いときは、起点を変えても見た目がほとんど変わらないので試さない / with many dots the origin hardly matters, so skip the trials */
+        if (dotLayout.keepsOverflow || estimateDotCount(shape, dotLayout) > MAX_CENTERING_DOT_COUNT) return computeLatticeDots(shape, dotLayout, [0, 0]);
+        /* 中心にドットを置くか、ドットの間を置くかを縦横で試し、いちばん多く収まる並びにする
+           Try a dot or a gap at the center on each axis and keep the arrangement that fits the most */
+        var centerPhases = [[0, 0], [0.5, 0], [0, 0.5], [0.5, 0.5]];
+        var bestDots = [];
+        for (var i = 0; i < centerPhases.length; i++) {
+            var candidateDots = computeLatticeDots(shape, dotLayout, centerPhases[i]);
+            if (candidateDots.length > bestDots.length) bestDots = candidateDots;
+        }
+        return bestDots;
+    }
+
+    /**
+     * グリッド・レンガ状・六角形の並びで、形の中心を起点にドットの位置を決める
+     * @param {DotShape} shape - 形
+     * @param {DotLayout} dotLayout - 並べ方
+     * @param {Array<number>} centerPhase - 起点のずれ（送りに対する割合 [横, 縦]）
+     * @returns {Array<{x: number, y: number, radius: number}>} ドット
+     */
+    function computeLatticeDots(shape, dotLayout, centerPhase) {
+        var nextRandom = createSeededRandom(dotLayout.seed);
+        var stepX = dotLayout.pitchX;
+        var stepY = dotLayout.pitchY * (dotLayout.type === "hexagon" ? HEXAGON_ROW_RATIO : 1);
+        var brickDirection = BRICK_DIRECTIONS[dotLayout.type] || "";
+        var radians = dotLayout.angle * Math.PI / 180;
+        var cosValue = Math.cos(radians);
+        var sinValue = Math.sin(radians);
+        var coverMargin = dotLayout.keepsOverflow ? dotLayout.size / 2 : Math.max(0, dotLayout.offset);
+        var halfWidth = shape.width / 2 + coverMargin;
+        var halfHeight = shape.height / 2 + coverMargin;
+        /* 並びの向きで測った範囲。ずらした行・列の端も拾うように1マス足す
+           The range measured along the layout, plus one cell for the ends of offset rows and columns */
+        var columnCount = Math.ceil((halfWidth * Math.abs(cosValue) + halfHeight * Math.abs(sinValue)) / stepX) + 1;
+        var rowCount = Math.ceil((halfWidth * Math.abs(sinValue) + halfHeight * Math.abs(cosValue)) / stepY) + 1;
+        var dots = [];
+        for (var row = -rowCount; row <= rowCount; row++) {
+            for (var column = -columnCount; column <= columnCount; column++) {
+                /* 乱数は、置けるかどうかに関係なく同じ順で引く / draw in the same order whether or not the dot fits */
+                var radius = dotLayout.size / 2 * (1 - dotLayout.sizeJitter / 100 * nextRandom());
+                var localX = (column + centerPhase[0] + (brickDirection === "rows" && isOdd(row) ? 0.5 : 0)) * stepX;
+                var localY = -(row + centerPhase[1] + (brickDirection === "columns" && isOdd(column) ? 0.5 : 0)) * stepY;
+                var x = localX * cosValue - localY * sinValue;
+                var y = localX * sinValue + localY * cosValue;
+                if (isDotFitting(shape, x, y, radius, dotLayout)) dots.push({ x: x, y: y, radius: radius });
+            }
+        }
+        return dots;
+    }
+
+    /**
+     * ランダムな位置を試し、置いたドットと間隔を空けて重ならず、形に収まるものを残す。
+     * ［密度］が100%未満なら、その中からその割合だけ残す
+     * @param {DotShape} shape - 形
+     * @param {DotLayout} dotLayout - 並べ方
+     * @returns {Array<{x: number, y: number, radius: number}>} ドット
+     */
+    function computeRandomDots(shape, dotLayout) {
+        var nextRandom = createSeededRandom(deriveSeed(dotLayout.seed, 1));
+        var coverMargin = dotLayout.keepsOverflow ? dotLayout.size / 2 : Math.max(0, dotLayout.offset);
+        var width = shape.width + coverMargin * 2;
+        var height = shape.height + coverMargin * 2;
+        var gapX = dotLayout.pitchX - dotLayout.size;
+        var gapY = dotLayout.pitchY - dotLayout.size;
+        var attemptCount = Math.ceil(width / dotLayout.pitchX) * Math.ceil(height / dotLayout.pitchY) * RANDOM_ATTEMPTS_PER_CELL;
+        /* 置いたドットを、いちばん離す距離を1マスにして振り分け、重なりは周りの9マスだけ調べる
+           Bucket placed dots by the largest required distance, so overlaps are checked against the 9 neighbors only */
+        var bucketSize = Math.max(dotLayout.pitchX, dotLayout.pitchY);
+        var dotsByBucket = {};
+
+        function overlapsPlacedDot(x, y, radius, bucketColumn, bucketRow) {
+            for (var i = bucketColumn - 1; i <= bucketColumn + 1; i++) {
+                for (var j = bucketRow - 1; j <= bucketRow + 1; j++) {
+                    var bucketDots = dotsByBucket[i + "," + j];
+                    if (!bucketDots) continue;
+                    for (var k = 0; k < bucketDots.length; k++) {
+                        var limitX = radius + bucketDots[k].radius + gapX;
+                        var limitY = radius + bucketDots[k].radius + gapY;
+                        if (limitX <= 0 || limitY <= 0) continue;
+                        var ratioX = (x - bucketDots[k].x) / limitX;
+                        var ratioY = (y - bucketDots[k].y) / limitY;
+                        if (ratioX * ratioX + ratioY * ratioY < 1) return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        var dots = [];
+        for (var attempt = 0; attempt < attemptCount; attempt++) {
+            var x = (nextRandom() - 0.5) * width;
+            var y = (nextRandom() - 0.5) * height;
+            var radius = dotLayout.size / 2 * (1 - dotLayout.sizeJitter / 100 * nextRandom());
+            var bucketColumn = Math.floor(x / bucketSize);
+            var bucketRow = Math.floor(y / bucketSize);
+            if (overlapsPlacedDot(x, y, radius, bucketColumn, bucketRow)) continue;
+            if (!isDotFitting(shape, x, y, radius, dotLayout)) continue;
+            var dot = { x: x, y: y, radius: radius };
+            dots.push(dot);
+            var bucketKey = bucketColumn + "," + bucketRow;
+            if (!dotsByBucket[bucketKey]) dotsByBucket[bucketKey] = [];
+            dotsByBucket[bucketKey].push(dot);
+        }
+        if (dotLayout.density >= 100) return dots;
+        /* 別の乱数列で選ぶ / picked with a separate sequence */
+        var thinningRandom = createSeededRandom(deriveSeed(dotLayout.seed, 2));
+        var keptDots = [];
+        for (var i = 0; i < dots.length; i++) if (thinningRandom() * 100 < dotLayout.density) keptDots.push(dots[i]);
+        return keptDots;
+    }
+
+    /**
+     * ドットを円のパスにした PDF を書き出す。Illustrator で円を1つずつ作ると遅いので、PDF で渡して開かせる
+     * @param {File} pdfFile - 書き出し先
+     * @param {number} width - ページの幅（pt）
+     * @param {number} height - ページの高さ（pt）
+     * @param {Array<{x: number, y: number, radius: number}>} dots - ドット（ページの中心が原点）
+     * @param {{space: string, values: Array<number>}} color - カラー
+     * @returns {boolean} 書き出せたら true
+     */
+    function writeDotPdf(pdfFile, width, height, dots, color) {
+        function format(value) { return value.toFixed(3); }
+        var colorParts = [];
+        for (var i = 0; i < color.values.length; i++) colorParts.push((color.values[i] / (color.space === "RGB" ? 255 : 100)).toFixed(4));
+        var operators = [colorParts.join(" ") + (color.space === "RGB" ? " rg" : " k")];
+        for (var j = 0; j < dots.length; j++) {
+            var centerX = dots[j].x + width / 2;
+            var centerY = dots[j].y + height / 2;
+            var radius = dots[j].radius;
+            var handle = radius * CIRCLE_HANDLE_RATIO;
+            var x = format(centerX), left = format(centerX - radius), right = format(centerX + radius);
+            var y = format(centerY), bottom = format(centerY - radius), top = format(centerY + radius);
+            var handleLeft = format(centerX - handle), handleRight = format(centerX + handle);
+            var handleBottom = format(centerY - handle), handleTop = format(centerY + handle);
+            operators.push([right, y, "m", right, handleTop, handleRight, top, x, top, "c", handleLeft, top, left, handleTop, left, y, "c",
+                left, handleBottom, handleLeft, bottom, x, bottom, "c", handleRight, bottom, right, handleBottom, right, y, "c h f"].join(" "));
+        }
+        var content = operators.join("\n");
+        var pdfObjects = [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + format(width) + " " + format(height) + "] /Resources << >> /Contents 4 0 R >>",
+            "<< /Length " + content.length + " >>\nstream\n" + content + "\nendstream"
+        ];
+        var pdfText = "%PDF-1.4\n";
+        var crossReference = "0000000000 65535 f \n";
+        for (var k = 0; k < pdfObjects.length; k++) {
+            crossReference += ("0000000000" + pdfText.length).slice(-10) + " 00000 n \n";
+            pdfText += (k + 1) + " 0 obj\n" + pdfObjects[k] + "\nendobj\n";
+        }
+        var crossReferenceOffset = pdfText.length;
+        pdfText += "xref\n0 " + (pdfObjects.length + 1) + "\n" + crossReference +
+            "trailer\n<< /Size " + (pdfObjects.length + 1) + " /Root 1 0 R >>\nstartxref\n" + crossReferenceOffset + "\n%%EOF\n";
+        pdfFile.encoding = "BINARY";
+        if (!pdfFile.open("w")) return false;
+        var isWritten = pdfFile.write(pdfText);
+        return pdfFile.close() && isWritten;
     }
 
     // =========================================
@@ -2069,39 +2620,48 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     // =========================================
 
     /**
-     * 基本パターンの見本を模式的に描く。間隔を一定の大きさに合わせ、直径・太さとの比率とカラーだけを反映する
+     * ドットの見本を描く。実際と同じ計算で、間隔 DOT_SAMPLE_PITCH_COUNT 個分の正方形に並べる（オフセットは反映しない）
+     * @param {ScriptUIGraphics} canvasGraphics - 描画先
+     * @param {number} offset - 見本の左上の位置（px）
+     * @param {number} side - 見本の一辺（px）
+     * @param {DotLayout} dotLayout - 並べ方（pt）
+     * @param {Array<number>} color - 色
+     * @returns {void}
+     */
+    function drawDotSample(canvasGraphics, offset, side, dotLayout, color) {
+        fillThumbnailRect(canvasGraphics, offset, offset, side, side, [1, 1, 1, 1]);
+        var dotBrush = canvasGraphics.newBrush(canvasGraphics.BrushType.SOLID_COLOR, color);
+        var sampleSide = Math.max(dotLayout.pitchX, dotLayout.pitchY) * DOT_SAMPLE_PITCH_COUNT;
+        /* 極端に細長い間隔では、描く数を抑えるために見本を出さない / skip the sample when the pitches differ too much to draw quickly */
+        var sampleShape = createRectangleShape(sampleSide, sampleSide);
+        if (estimateDotCount(sampleShape, dotLayout) > 1000) return;
+        dotLayout.offset = 0;
+        dotLayout.keepsOverflow = false; /* マスの外に描かない / never draw outside the cell */
+        var dots = computeDots(sampleShape, dotLayout);
+        var scale = side / sampleSide;
+        for (var i = 0; i < dots.length; i++) {
+            var radius = dots[i].radius * scale;
+            canvasGraphics.newPath();
+            canvasGraphics.ellipsePath(offset + side / 2 + dots[i].x * scale - radius, offset + side / 2 - dots[i].y * scale - radius, radius * 2, radius * 2);
+            canvasGraphics.fillPath(dotBrush);
+        }
+    }
+
+    /**
+     * 斜線の見本を模式的に描く。間隔を一定の大きさに合わせ、太さとの比率とカラーだけを反映する
      * @param {ScriptUIGraphics} canvasGraphics - 描画先
      * @param {number} offset - 見本の左上の位置（px）
      * @param {number} side - 見本の一辺（px）
      * @param {Object} basicPattern - BASIC_PATTERNS の1つ
-     * @param {{sizeRatio: number, color: Array<number>}} basicStyle - 間隔に対する直径・太さの比率と、色
+     * @param {{sizeRatio: number, color: Array<number>}} basicStyle - 間隔に対する太さの比率と、色
      * @returns {void}
      */
-    function drawBasicSample(canvasGraphics, offset, side, basicPattern, basicStyle) {
+    function drawLineSample(canvasGraphics, offset, side, basicPattern, basicStyle) {
         fillThumbnailRect(canvasGraphics, offset, offset, side, side, [1, 1, 1, 1]);
         var patternBrush = canvasGraphics.newBrush(canvasGraphics.BrushType.SOLID_COLOR, basicStyle.color);
         var pitch = side / 4;
         var shapeSize = pitch * Math.min(1, basicStyle.sizeRatio);
         var i, j;
-        if (basicPattern.shape === "dot") {
-            var isStaggered = (basicPattern.baseAngle !== 0);
-            var step = isStaggered ? pitch * Math.SQRT1_2 : pitch;
-            var center = side / 2;
-            for (i = -6; i <= 6; i++) {
-                for (j = -6; j <= 6; j++) {
-                    /* 千鳥は、45°回した格子＝縦横とも半分ずらした点 / staggered dots sit on a grid turned by 45 degrees */
-                    if (isStaggered && (i + j) % 2 !== 0) continue;
-                    var shift = isStaggered ? 0 : 0.5;
-                    var left = center + (i + shift) * step - shapeSize / 2;
-                    var top = center + (j + shift) * step - shapeSize / 2;
-                    if (left < -0.01 || top < -0.01 || left + shapeSize > side + 0.01 || top + shapeSize > side + 0.01) continue;
-                    canvasGraphics.newPath();
-                    canvasGraphics.ellipsePath(offset + left, offset + top, shapeSize, shapeSize);
-                    canvasGraphics.fillPath(patternBrush);
-                }
-            }
-            return;
-        }
         var isRising = (basicPattern.baseAngle > 0);
         for (i = 0; i <= 8; i++) {
             /* 斜線は x＋y（右上がり）か x−y（右下がり）が一定の帯 / a line is a band of constant x+y (rising) or x-y (falling) */
@@ -2443,7 +3003,12 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         var currentSource = initialSource;
         var pendingSource = null;
 
-        var patternPanel = optionsDialog.add("panel", undefined, getLabel("panel.pattern"));
+        /* 左にパターン、右に設定 / patterns on the left, settings on the right */
+        var columnsGroup = optionsDialog.add("group");
+        columnsGroup.orientation = "row";
+        columnsGroup.alignChildren = ["left", "top"];
+        columnsGroup.spacing = COLUMN_SPACING;
+        var patternPanel = columnsGroup.add("panel", undefined, getLabel("panel.pattern"));
         setupPanel(patternPanel);
         var sourceRowGroup = patternPanel.add("group");
         setupRow(sourceRowGroup, "fill", 6);
@@ -2457,9 +3022,13 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             sourceItem.patternSource = patternSources[i];
             if (patternSources[i] === initialSource) sourceDropdown.selection = sourceItem;
         }
-        var samplePicker = addSamplePicker(patternPanel, function () { optionsDialog.close(1); });
+        var samplePicker = addSamplePicker(patternPanel, updateAvailability, function () { optionsDialog.close(1); });
 
-        var basicPanel = optionsDialog.add("panel", undefined, getLabel("panel.basic"));
+        var settingsColumn = columnsGroup.add("group");
+        settingsColumn.orientation = "column";
+        settingsColumn.alignChildren = ["fill", "top"];
+        settingsColumn.spacing = WINDOW_SPACING;
+        var basicPanel = settingsColumn.add("panel", undefined, getLabel("panel.basic"));
         setupPanel(basicPanel, 8);
         var sizeInput = addSteppedField(basicPanel, {
             label: labelText("fieldLabel.basicSize"), labelWidth: FIELD_LABEL_WIDTH,
@@ -2470,9 +3039,22 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         var pitchInput = addSteppedField(basicPanel, {
             label: labelText("fieldLabel.basicPitch"), labelWidth: FIELD_LABEL_WIDTH,
             text: settings.basicPitchMm + " mm", characters: 8, step: 0.5, min: 0.5, max: 200, unit: " mm",
-            onStep: function () { samplePicker.redraw(); }
+            onStep: syncPitch
         });
         pitchInput.helpTip = getLabel("tooltip.basicPitch");
+        var pitchYInput = addSteppedField(basicPanel, {
+            label: labelText("fieldLabel.basicPitchY"), labelWidth: FIELD_LABEL_WIDTH,
+            text: (settings.linksPitch ? settings.basicPitchMm : settings.basicPitchYMm) + " mm",
+            characters: 8, step: 0.5, min: 0.5, max: 200, unit: " mm",
+            onStep: function () { samplePicker.redraw(); }
+        });
+        pitchYInput.helpTip = getLabel("tooltip.basicPitchY");
+        var linkGroup = pitchYInput.parent.add("group");
+        linkGroup.margins = [8, 0, 0, 0];
+        linkGroup.alignment = ["left", "center"];
+        var linkCheckbox = linkGroup.add("checkbox", undefined, getLabel("checkbox.linksPitch"));
+        linkCheckbox.value = settings.linksPitch;
+        linkCheckbox.helpTip = getLabel("tooltip.linksPitch");
         var colorRowGroup = basicPanel.add("group");
         setupRow(colorRowGroup, "left", 6);
         var colorLabel = colorRowGroup.add("statictext", undefined, labelText("fieldLabel.basicColor"));
@@ -2486,7 +3068,33 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             if (colorDropdown.selection === null || colorChoices[j].name === settings.colorName) colorDropdown.selection = j;
         }
 
-        var optionsPanel = optionsDialog.add("panel", undefined, getLabel("panel.options"));
+        var dotPanel = settingsColumn.add("panel", undefined, getLabel("panel.dots"));
+        setupPanel(dotPanel, 8);
+        var jitterInput = addSteppedField(dotPanel, {
+            label: labelText("fieldLabel.sizeJitter"), labelWidth: FIELD_LABEL_WIDTH,
+            text: settings.sizeJitter + "%", characters: 8, step: 5, min: 0, max: MAX_SIZE_JITTER, unit: "%",
+            onStep: refreshDots
+        });
+        jitterInput.helpTip = getLabel("tooltip.sizeJitter");
+        var densityInput = addSteppedField(dotPanel, {
+            label: labelText("fieldLabel.density"), labelWidth: FIELD_LABEL_WIDTH,
+            text: settings.density + "%", characters: 8, step: 5, min: 1, max: 100, unit: "%",
+            onStep: refreshDots
+        });
+        densityInput.helpTip = getLabel("tooltip.density");
+        var offsetInput = addSteppedField(dotPanel, {
+            label: labelText("fieldLabel.offset"), labelWidth: FIELD_LABEL_WIDTH,
+            text: settings.offsetMm + " mm", characters: 8, step: 0.5, min: -100, max: 100, unit: " mm"
+        });
+        offsetInput.helpTip = getLabel("tooltip.offset");
+        var overflowCheckbox = dotPanel.add("checkbox", undefined, getLabel("checkbox.keepsOverflow"));
+        overflowCheckbox.value = settings.keepsOverflow;
+        overflowCheckbox.helpTip = getLabel("tooltip.keepsOverflow");
+        var reshuffleButton = dotPanel.add("button", undefined, getLabel("button.reshuffle"));
+        reshuffleButton.alignment = "left";
+        reshuffleButton.helpTip = getLabel("tooltip.reshuffle");
+
+        var optionsPanel = settingsColumn.add("panel", undefined, getLabel("panel.options"));
         setupPanel(optionsPanel, 8);
         var scaleInput = addSteppedField(optionsPanel, {
             label: labelText("fieldLabel.scale"), labelWidth: FIELD_LABEL_WIDTH,
@@ -2494,7 +3102,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         });
         var angleInput = addSteppedField(optionsPanel, {
             label: labelText("fieldLabel.angle"), labelWidth: FIELD_LABEL_WIDTH,
-            text: settings.angle + "°", characters: 8, step: 1, min: -360, max: 360, unit: "°"
+            text: settings.angle + "°", characters: 8, step: 1, min: -360, max: 360, unit: "°",
+            onStep: function () { samplePicker.redraw(); }
         });
         var marginInput = addSteppedField(optionsPanel, {
             label: labelText("fieldLabel.margin"), labelWidth: FIELD_LABEL_WIDTH,
@@ -2518,6 +3127,12 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             settings.patternName = currentSource.patterns[samplePicker.getSelectedIndex()];
             settings.basicSizeMm = readNumber(sizeInput.text, DEFAULT_BASIC_SIZE_MM);
             settings.basicPitchMm = readNumber(pitchInput.text, DEFAULT_BASIC_PITCH_MM);
+            settings.linksPitch = linkCheckbox.value;
+            settings.basicPitchYMm = settings.linksPitch ? settings.basicPitchMm : readNumber(pitchYInput.text, DEFAULT_BASIC_PITCH_MM);
+            settings.sizeJitter = readNumber(jitterInput.text, DEFAULT_SIZE_JITTER);
+            settings.density = readNumber(densityInput.text, DEFAULT_DENSITY);
+            settings.offsetMm = readNumber(offsetInput.text, DEFAULT_OFFSET_MM);
+            settings.keepsOverflow = overflowCheckbox.value;
             if (colorDropdown.selection) settings.colorName = colorChoices[colorDropdown.selection.index].name;
             settings.scale = readNumber(scaleInput.text, DEFAULT_SCALE);
             settings.angle = readNumber(angleInput.text, DEFAULT_ANGLE);
@@ -2533,11 +3148,70 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         function createBasicSampleDrawer(basicPattern) {
             return function (canvasGraphics, offset, side) {
                 var colorChoice = colorDropdown.selection ? colorChoices[colorDropdown.selection.index] : { space: "RGB", values: [0, 0, 0] };
-                drawBasicSample(canvasGraphics, offset, side, basicPattern, {
-                    sizeRatio: readNumber(sizeInput.text, DEFAULT_BASIC_SIZE_MM) / Math.max(0.01, readNumber(pitchInput.text, DEFAULT_BASIC_PITCH_MM)),
+                var sampleSettings = {
+                    basicSizeMm: readNumber(sizeInput.text, DEFAULT_BASIC_SIZE_MM),
+                    basicPitchMm: Math.max(0.01, readNumber(pitchInput.text, DEFAULT_BASIC_PITCH_MM)),
+                    basicPitchYMm: Math.max(0.01, readNumber(pitchYInput.text, DEFAULT_BASIC_PITCH_MM)),
+                    sizeJitter: readNumber(jitterInput.text, DEFAULT_SIZE_JITTER),
+                    density: readNumber(densityInput.text, DEFAULT_DENSITY),
+                    angle: readNumber(angleInput.text, DEFAULT_ANGLE),
+                    offsetMm: 0, keepsOverflow: false, randomSeed: settings.randomSeed
+                };
+                if (basicPattern.shape === "dot") {
+                    drawDotSample(canvasGraphics, offset, side, createDotLayout(basicPattern, sampleSettings, 0), toPreviewColor(colorChoice));
+                    return;
+                }
+                drawLineSample(canvasGraphics, offset, side, basicPattern, {
+                    sizeRatio: sampleSettings.basicSizeMm / sampleSettings.basicPitchMm,
                     color: toPreviewColor(colorChoice)
                 });
             };
+        }
+
+        /**
+         * ［連動］がオンなら縦の間隔を横に合わせ、見本を描き直す
+         * @returns {void}
+         */
+        function syncPitch() {
+            if (linkCheckbox.value) {
+                pitchYInput.text = pitchInput.text;
+                pitchYInput.lastValidText = pitchInput.text;
+            }
+            samplePicker.redraw();
+        }
+
+        /**
+         * ドットの設定を変えたあとに、使える項目と見本を更新する
+         * @returns {void}
+         */
+        function refreshDots() {
+            updateAvailability();
+            samplePicker.redraw();
+        }
+
+        /**
+         * 選んでいるパターンで使わない設定をディム表示にする
+         * @returns {void}
+         */
+        function updateAvailability() {
+            var isBasic = (currentSource.kind === "basic");
+            var basicPattern = isBasic ? BASIC_PATTERNS[samplePicker.getSelectedIndex()] : null;
+            var isDot = isBasic && basicPattern.shape === "dot";
+            var isRandom = isDot && basicPattern.layout === "random";
+            var fitsInside = isDot && !overflowCheckbox.value;
+            basicPanel.enabled = isBasic;
+            dotPanel.enabled = isDot;
+            linkCheckbox.enabled = isDot;
+            setSteppedFieldEnabled(pitchYInput, isDot && !linkCheckbox.value);
+            setSteppedFieldEnabled(densityInput, isRandom);
+            setSteppedFieldEnabled(offsetInput, fitsInside);
+            reshuffleButton.enabled = isRandom || (isDot && readNumber(jitterInput.text, DEFAULT_SIZE_JITTER) > 0);
+            setSteppedFieldEnabled(scaleInput, !isBasic);
+            setSteppedFieldEnabled(angleInput, !isRandom);
+            setSteppedFieldEnabled(marginInput, !fitsInside);
+            expandCheckbox.enabled = !isDot;
+            redrawSteppersIn(basicPanel);
+            redrawSteppersIn(dotPanel);
         }
 
         /**
@@ -2555,9 +3229,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 samples.push(isBasic ? createBasicSampleDrawer(BASIC_PATTERNS[i]) : currentSource.samples[i]);
             }
             samplePicker.setPatterns(displayNames, samples, selectedIndex);
-            basicPanel.enabled = isBasic;
-            redrawSteppersIn(basicPanel);
-            setSteppedFieldEnabled(scaleInput, !isBasic);
+            updateAvailability();
         }
 
         sourceDropdown.onChange = function () {
@@ -2577,7 +3249,20 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         };
         colorDropdown.onChange = function () { samplePicker.redraw(); };
         sizeInput.addEventListener("blur", function () { samplePicker.redraw(); });
-        pitchInput.addEventListener("blur", function () { samplePicker.redraw(); });
+        pitchInput.addEventListener("blur", syncPitch);
+        pitchYInput.addEventListener("blur", function () { samplePicker.redraw(); });
+        angleInput.addEventListener("blur", function () { samplePicker.redraw(); });
+        jitterInput.addEventListener("blur", refreshDots);
+        densityInput.addEventListener("blur", refreshDots);
+        linkCheckbox.onClick = function () {
+            updateAvailability();
+            syncPitch();
+        };
+        overflowCheckbox.onClick = updateAvailability;
+        reshuffleButton.onClick = function () {
+            settings.randomSeed = createRandomSeed();
+            samplePicker.redraw();
+        };
         showCurrentSource();
 
         alignRightOnlyButtonRow(buttonRow);
@@ -2594,10 +3279,11 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      * パターンの見本を格子状に並べ、クリックで選ぶ欄を追加する（下に選んだパターンの名前を出す）。
      * 見えている分のマスだけを作り、スクロールすると中身を差し替える
      * @param {Panel} parent - 追加先
+     * @param {Function} onSelect - 見本を選んだときに呼ぶ関数
      * @param {Function} onDoubleClick - 見本をダブルクリックしたときに呼ぶ関数
      * @returns {{setPatterns: Function, redraw: Function, getSelectedIndex: Function}} 見本を入れ替える関数、描き直す関数、選んでいる番号を返す関数
      */
-    function addSamplePicker(parent, onDoubleClick) {
+    function addSamplePicker(parent, onSelect, onDoubleClick) {
         var isDark = isDarkUI();
         var selectionColor = isDark ? [0.35, 0.62, 1, 1] : [0.08, 0.45, 0.9, 1];
         var frameColor = isDark ? [1, 1, 1, 0.25] : [0, 0, 0, 0.25];
@@ -2660,6 +3346,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                     return;
                 }
                 selectPattern(patternIndex);
+                onSelect();
             });
             return sampleCell;
         }
@@ -3133,14 +3820,43 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         /* @@bundle-end@@ */
     }
 
-    /* 大きさごとに、ドットか斜線の .ai を作る。どちらも平行な線を並べ、ドットは長さ0の線分＋丸い線端の破線で描く（1行が1本のパスになり軽い）。
-       線は中心から対称に置き、アートボードを覆う長さにする。はみ出した分は、配置のときにアートボードで切り抜かれる
-       Makes one .ai of dots or diagonal lines per size. Both are parallel strokes; dots are zero-length dashes with round caps, so a row
-       is a single path. The strokes are centered and cover the artboard, which crops them when placed */
-    function makeBasicFilesInIllustrator(job) {
+    /* ドットを描いた PDF を開き、.ai として保存する / Opens the PDFs that hold the dots and saves them as .ai files */
+    function convertDotFilesInIllustrator(job) {
         var previousDocument = app.documents.length > 0 ? app.activeDocument : null;
         var previousInteraction = app.userInteractionLevel;
-        var basicDocument = null;
+        var dotDocument = null;
+        var errorText = "";
+        app.userInteractionLevel = UserInteractionLevel.DONTDISPLAYALERTS;
+        try {
+            for (var i = 0; i < job.items.length; i++) {
+                dotDocument = app.open(new File(job.items[i].pdfPath));
+                var saveOptions = new IllustratorSaveOptions();
+                saveOptions.pdfCompatible = true;
+                dotDocument.saveAs(new File(job.items[i].path), saveOptions);
+                dotDocument.close(SaveOptions.DONOTSAVECHANGES);
+                dotDocument = null;
+            }
+        } catch (e) {
+            errorText = String(e.message || e);
+        }
+        try {
+            if (dotDocument) dotDocument.close(SaveOptions.DONOTSAVECHANGES);
+            if (previousDocument) previousDocument.activate();
+        } catch (e2) {
+            if (!errorText) errorText = String(e2.message || e2);
+        }
+        app.userInteractionLevel = previousInteraction;
+        return { error: errorText };
+        /* @@bundle-end@@ */
+    }
+
+    /* 大きさごとに、斜線の .ai を作る。平行な線を並べる。
+       線は中心から対称に置き、アートボードを覆う長さにする。はみ出した分は、配置のときにアートボードで切り抜かれる
+       Makes one .ai of diagonal lines per size, as parallel strokes. They are centered and cover the artboard, which crops them when placed */
+    function makeLineFilesInIllustrator(job) {
+        var previousDocument = app.documents.length > 0 ? app.activeDocument : null;
+        var previousInteraction = app.userInteractionLevel;
+        var lineDocument = null;
         var errorText = "";
         var isRgb = job.color.space === "RGB";
         var values = job.color.values;
@@ -3151,7 +3867,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         try {
             for (var k = 0; k < job.items.length; k++) {
                 var item = job.items[k];
-                basicDocument = app.documents.add(isRgb ? DocumentColorSpace.RGB : DocumentColorSpace.CMYK, item.width, item.height);
+                lineDocument = app.documents.add(isRgb ? DocumentColorSpace.RGB : DocumentColorSpace.CMYK, item.width, item.height);
                 var strokeColor;
                 if (isRgb) {
                     strokeColor = new RGBColor();
@@ -3165,13 +3881,13 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                     strokeColor.yellow = values[2];
                     strokeColor.black = values[3];
                 }
-                var artboardRect = basicDocument.artboards[0].artboardRect;
+                var artboardRect = lineDocument.artboards[0].artboardRect;
                 var centerX = (artboardRect[0] + artboardRect[2]) / 2;
                 var centerY = (artboardRect[1] + artboardRect[3]) / 2;
                 var halfDiagonal = Math.sqrt(item.width * item.width + item.height * item.height) / 2;
                 var halfCount = Math.ceil((halfDiagonal + job.size / 2) / job.pitch);
                 var halfLength = halfCount * job.pitch;
-                var patternGroup = basicDocument.groupItems.add();
+                var patternGroup = lineDocument.groupItems.add();
                 for (var i = -halfCount; i <= halfCount; i++) {
                     var rowX = centerX - directionY * i * job.pitch;
                     var rowY = centerY + directionX * i * job.pitch;
@@ -3184,21 +3900,21 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                     rowPath.stroked = true;
                     rowPath.strokeColor = strokeColor;
                     rowPath.strokeWidth = job.size;
-                    rowPath.strokeCap = job.shape === "dot" ? StrokeCap.ROUNDENDCAP : StrokeCap.BUTTENDCAP;
-                    rowPath.strokeDashes = job.shape === "dot" ? [0, job.pitch] : [];
+                    rowPath.strokeCap = StrokeCap.BUTTENDCAP;
+                    rowPath.strokeDashes = [];
                 }
-                if (job.expands) expandArtInIllustrator(basicDocument);
+                if (job.expands) expandArtInIllustrator(lineDocument);
                 var saveOptions = new IllustratorSaveOptions();
                 saveOptions.pdfCompatible = true;
-                basicDocument.saveAs(new File(item.path), saveOptions);
-                basicDocument.close(SaveOptions.DONOTSAVECHANGES);
-                basicDocument = null;
+                lineDocument.saveAs(new File(item.path), saveOptions);
+                lineDocument.close(SaveOptions.DONOTSAVECHANGES);
+                lineDocument = null;
             }
         } catch (e) {
             errorText = String(e.message || e);
         }
         try {
-            if (basicDocument) basicDocument.close(SaveOptions.DONOTSAVECHANGES);
+            if (lineDocument) lineDocument.close(SaveOptions.DONOTSAVECHANGES);
             if (previousDocument) previousDocument.activate();
         } catch (e2) {
             if (!errorText) errorText = String(e2.message || e2);
@@ -3263,7 +3979,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     /**
      * すべての対象に配置する。配置の設定は終わったら元に戻す
      * @param {Array<PageItem>} targetFrames - 対象
-     * @param {Array<File>} patternFiles - 対象と同じ順の .ai
+     * @param {Array<File|null>} patternFiles - 対象と同じ順の .ai。null の対象には何もしない
      * @returns {void}
      */
     function placeAllPatterns(targetFrames, patternFiles) {
@@ -3278,6 +3994,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             placePreferences.pageNumber = 1;
             placePreferences.transparentBackground = true;
             for (var i = 0; i < targetFrames.length; i++) {
+                if (!patternFiles[i]) continue;
                 try {
                     placePattern(targetFrames[i], patternFiles[i]);
                 } catch (e) {
@@ -3441,11 +4158,15 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      * @param {Array<PageItem>} targetFrames - 対象
      * @param {{settings: FillSettings, source: PatternSource}} fillOptions - ダイアログで選んだ内容
      * @param {Array<Object>} colorChoices - 基本パターンに使えるカラー
-     * @returns {Array<File>|null} 対象と同じ順の .ai。失敗したら null
+     * @returns {Array<File|null>|null} 対象と同じ順の .ai（収まるドットがない対象は null）。失敗したら null
      */
     function makePatternFiles(illustratorTarget, targetDocument, targetFrames, fillOptions, colorChoices) {
         var settings = fillOptions.settings;
         var source = fillOptions.source;
+        var basicPattern = source.kind === "basic" ? findBasicPattern(settings.patternName) : null;
+        if (basicPattern && basicPattern.shape === "dot") {
+            return makeDotFiles(illustratorTarget, targetDocument, targetFrames, basicPattern, settings, findColorChoice(colorChoices, settings.colorName));
+        }
         var patternFolder = getPatternFolder(targetDocument);
         if (!patternFolder) return null;
         var patternFiles = reservePatternFiles(patternFolder, targetDocument, targetFrames.length);
@@ -3457,9 +4178,9 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         }
         var timeoutSeconds = FILL_TIMEOUT_BASE_SECONDS + FILL_TIMEOUT_PER_ITEM_SECONDS * items.length;
         var result;
-        if (source.kind === "basic") {
-            result = launchAndRun(illustratorTarget, makeBasicFilesInIllustrator, "makeBasicFilesInIllustrator",
-                createBasicJob(settings, colorChoices, items), timeoutSeconds, "progress.making");
+        if (basicPattern) {
+            result = launchAndRun(illustratorTarget, makeLineFilesInIllustrator, "makeLineFilesInIllustrator",
+                createLineJob(basicPattern, settings, findColorChoice(colorChoices, settings.colorName), items), timeoutSeconds, "progress.making");
         } else {
             var job = {
                 libraryPath: source.kind === "library" ? source.libraryFile.fsName : "",
@@ -3473,23 +4194,122 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     }
 
     /**
-     * 基本パターンを作る関数に渡す引数を組み立てる
-     * @param {FillSettings} settings - 設定
-     * @param {Array<Object>} colorChoices - 使えるカラー
-     * @param {Array<Object>} items - 作る .ai の大きさとパス
-     * @returns {Object} makeBasicFilesInIllustrator() の引数
+     * キーから基本パターンを探す
+     * @param {string} patternKey - BASIC_PATTERNS の key
+     * @returns {Object} 基本パターン。なければ最初のもの
      */
-    function createBasicJob(settings, colorChoices, items) {
-        var basicPattern = BASIC_PATTERNS[0];
-        for (var i = 0; i < BASIC_PATTERNS.length; i++) if (BASIC_PATTERNS[i].key === settings.patternName) basicPattern = BASIC_PATTERNS[i];
-        var colorChoice = { space: "CMYK", values: [0, 0, 0, 100] };
-        for (var j = 0; j < colorChoices.length; j++) if (colorChoices[j].name === settings.colorName) colorChoice = colorChoices[j];
+    function findBasicPattern(patternKey) {
+        for (var i = 0; i < BASIC_PATTERNS.length; i++) if (BASIC_PATTERNS[i].key === patternKey) return BASIC_PATTERNS[i];
+        return BASIC_PATTERNS[0];
+    }
+
+    /**
+     * 名前からカラーを探す
+     * @param {Array<Object>} colorChoices - 使えるカラー
+     * @param {string} colorName - スウォッチ名
+     * @returns {{space: string, values: Array<number>}} カラー。なければ黒
+     */
+    function findColorChoice(colorChoices, colorName) {
+        for (var i = 0; i < colorChoices.length; i++) if (colorChoices[i].name === colorName) return colorChoices[i];
+        return { space: "CMYK", values: [0, 0, 0, 100] };
+    }
+
+    /**
+     * 斜線を作る関数に渡す引数を組み立てる
+     * @param {Object} basicPattern - BASIC_PATTERNS の1つ
+     * @param {FillSettings} settings - 設定
+     * @param {Object} colorChoice - カラー
+     * @param {Array<Object>} items - 作る .ai の大きさとパス
+     * @returns {Object} makeLineFilesInIllustrator() の引数
+     */
+    function createLineJob(basicPattern, settings, colorChoice, items) {
         return {
-            shape: basicPattern.shape, angle: basicPattern.baseAngle + settings.angle,
+            angle: basicPattern.baseAngle + settings.angle,
             size: settings.basicSizeMm * MM_TO_PT, pitch: settings.basicPitchMm * MM_TO_PT,
             color: { space: colorChoice.space, values: colorChoice.values },
             expands: settings.expandsPattern, items: items
         };
+    }
+
+    /**
+     * 設定から、ドットの並べ方を pt で組み立てる
+     * @param {Object} basicPattern - BASIC_PATTERNS の1つ
+     * @param {FillSettings} settings - 設定
+     * @param {number} itemIndex - 何番目のオブジェクトか（ランダムな並びをオブジェクトごとに変える）
+     * @returns {DotLayout} 並べ方
+     */
+    function createDotLayout(basicPattern, settings, itemIndex) {
+        return {
+            type: basicPattern.layout, size: settings.basicSizeMm * MM_TO_PT,
+            pitchX: settings.basicPitchMm * MM_TO_PT, pitchY: settings.basicPitchYMm * MM_TO_PT,
+            angle: basicPattern.baseAngle + settings.angle,
+            sizeJitter: settings.sizeJitter, density: settings.density,
+            seed: deriveSeed(settings.randomSeed, itemIndex * 3),
+            offset: settings.offsetMm * MM_TO_PT, keepsOverflow: settings.keepsOverflow
+        };
+    }
+
+    /**
+     * 対象ごとにドットの位置を計算し、Illustrator に .ai を作らせる
+     * @param {string} illustratorTarget - 送り先
+     * @param {Document} targetDocument - 対象のドキュメント
+     * @param {Array<PageItem>} targetFrames - 対象
+     * @param {Object} basicPattern - BASIC_PATTERNS の1つ
+     * @param {FillSettings} settings - 設定
+     * @param {Object} colorChoice - カラー
+     * @returns {Array<File|null>|null} 対象と同じ順の .ai（収まるドットがなければ null）。失敗したら知らせて null
+     */
+    function makeDotFiles(illustratorTarget, targetDocument, targetFrames, basicPattern, settings, colorChoice) {
+        /* はみ出すドットも残すときは、余白を含めた長方形を埋め、切り抜きはオブジェクトに任せる
+           When keeping overflow, fill the rectangle including the margin and let the object crop it */
+        var marginPt = settings.keepsOverflow ? settings.marginMm * MM_TO_PT : 0;
+        var maxDotCount = basicPattern.layout === "random" ? MAX_RANDOM_DOT_COUNT : MAX_DOT_COUNT;
+        var shapes = [];
+        var layouts = [];
+        for (var i = 0; i < targetFrames.length; i++) {
+            var frameSize = getFrameSize(targetFrames[i]);
+            shapes.push(settings.keepsOverflow ? createRectangleShape(frameSize.width + marginPt * 2, frameSize.height + marginPt * 2) : readFrameShape(targetFrames[i]));
+            layouts.push(createDotLayout(basicPattern, settings, i));
+            var estimatedCount = Math.ceil(estimateDotCount(shapes[i], layouts[i]));
+            if (estimatedCount > maxDotCount) {
+                alert(getLabel("alert.tooManyDots", { count: estimatedCount, limit: maxDotCount }));
+                return null;
+            }
+        }
+
+        var dotsByFrame = [];
+        var fileCount = 0;
+        for (var j = 0; j < shapes.length; j++) {
+            dotsByFrame.push(computeDots(shapes[j], layouts[j]));
+            if (dotsByFrame[j].length > 0) fileCount++;
+        }
+        var patternFiles = [];
+        if (fileCount > 0) {
+            var patternFolder = getPatternFolder(targetDocument);
+            if (!patternFolder) return null;
+            var reservedFiles = reservePatternFiles(patternFolder, targetDocument, fileCount);
+            var items = [];
+            var pdfFiles = [];
+            try {
+                for (var k = 0; k < shapes.length; k++) {
+                    patternFiles.push(dotsByFrame[k].length > 0 ? reservedFiles.shift() : null);
+                    if (!patternFiles[k]) continue;
+                    var pdfFile = new File(Folder.temp.fsName + "/" + SCRIPT_NAME + "-" + new Date().getTime() + "-" + k + ".pdf");
+                    pdfFiles.push(pdfFile);
+                    if (!writeDotPdf(pdfFile, shapes[k].width, shapes[k].height, dotsByFrame[k], colorChoice)) {
+                        alert(getLabel("alert.writeFailed", { path: pdfFile.fsName }));
+                        return null;
+                    }
+                    items.push({ pdfPath: pdfFile.fsName, path: patternFiles[k].fsName });
+                }
+                var timeoutSeconds = FILL_TIMEOUT_BASE_SECONDS + FILL_TIMEOUT_PER_ITEM_SECONDS * items.length;
+                if (!launchAndRun(illustratorTarget, convertDotFilesInIllustrator, "convertDotFilesInIllustrator", { items: items }, timeoutSeconds, "progress.making")) return null;
+            } finally {
+                for (var n = 0; n < pdfFiles.length; n++) pdfFiles[n].remove();
+            }
+        }
+        if (fileCount < targetFrames.length) alert(getLabel("alert.noDotFits", { count: targetFrames.length - fileCount }));
+        return fileCount > 0 ? patternFiles : null;
     }
 
     main();
