@@ -107,7 +107,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 | Item | Value |
 | --- | --- |
 | File | `jsx/frame/IdPatternFill.jsx` |
-| Version | v1.12.1 |
+| Version | v1.12.2 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-31 |
 | Last updated | 2027-01-01 |
@@ -115,6 +115,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 
 ### Update History
 
+- v1.12.2 (2027-01-01) In the Source dropdown menu, the classic libraries now come after the other libraries, grouped under a Classic heading. Fixed the dialog sometimes reopening instead of closing when you click Cancel
 - v1.12.1 (2027-01-01) The dropdown menus now show a thin rule between groups instead of a blank row
 - v1.12.0 (2027-01-01) Added octagons to the basic patterns. Fit to edges now keeps the proportions of squares, triangles and hexagons as close as possible to the original
 - v1.11.1 (2027-01-01) Unified the wording for "pattern" in the Japanese dialog (no change to the English dialog)
