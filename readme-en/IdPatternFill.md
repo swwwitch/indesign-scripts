@@ -13,10 +13,10 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 ### Features
 
 - Three kinds of sources
-  - Basic patterns: dots (grid, staggered, brick by row, brick by column, hexagon, random), diagonal lines (rising or falling), horizontal lines, vertical lines, checkerboard, gingham, triangles and hexagons, with size, gap, color and background
+  - Basic patterns: dots (grid, staggered, brick by row, brick by column, hexagon, random), diagonal lines (rising or falling), horizontal lines, vertical lines, checkerboard, gingham, triangles, hexagons and octagons, with size, gap, color and background
   - Libraries: the pattern libraries bundled with Illustrator, including the classic ones
   - Pattern swatches of documents open in Illustrator
-- Only dots, checkerboard and gingham squares, triangles and hexagons that fit completely inside the object's shape are placed, so none are cut off at the edge (you can also keep those crossing the edge, cropped by the shape)
+- Only dots, checkerboard and gingham squares, triangles, hexagons and octagons that fit completely inside the object's shape are placed, so none are cut off at the edge (you can also keep those crossing the edge, cropped by the shape)
 - Click a sample to choose a pattern
 - Patterns are previewed in the dialog, inside the selected object's shape
 - Set the scale, angle and margin
@@ -38,14 +38,15 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 
 #### Basic Pattern Settings (when the source is Basic Patterns)
 
-- Diameter / Width / Square side / Side: dot diameter, line width, side of a checkerboard or gingham square or of a triangle, or width of a hexagon between opposite sides (the label follows the selected pattern)
-- Horizontal gap: blank space between neighboring dots, lines, triangles or hexagons (with a diameter of 5 mm and a gap of 5 mm, the dots are 5 mm apart). They touch at 0, which gives a solid fill for lines and hexagons. Only dots also use the vertical gap. The checkerboard and gingham do not use it
+- Diameter / Width / Square side / Side: dot diameter, line width, side of a checkerboard or gingham square or of a triangle, or width of a hexagon or octagon between opposite sides (the label follows the selected pattern)
+- Horizontal gap: blank space between neighboring dots, lines, triangles, hexagons or octagons (with a diameter of 5 mm and a gap of 5 mm, the dots are 5 mm apart). They touch at 0, which gives a solid fill for lines and hexagons. Only dots also use the vertical gap. The checkerboard and gingham do not use it
 - Same as width (diameter / side): keeps both gaps equal to the size of the shapes. The gap fields cannot be edited while it is on. Not used for the checkerboard and gingham
 - Vertical gap: blank space between dots above and below. With Link on, it equals the horizontal gap. In the hexagonal layout, equal values give the same gap in every direction
 - Fit to edges: adjusts the pattern slightly so that it ends evenly at all four edges (inside the margin, if any). Not available for slanted patterns (diagonal lines, or angles that are not multiples of 90°) or random dots
-  - Half: lines, dots, squares, triangles or hexagons are cut in half at the edges (their centers fall on the edges)
+  - Half: lines, dots, squares, triangles, hexagons or octagons are cut in half at the edges (their centers fall on the edges)
   - Whole (default): they touch the edges without being cut. For the gingham, the edges fall in the middle of the blank squares, so every side looks the same
-  - Lines keep their width and dots their diameter; only the gap changes (for lines with Same as width on, the width changes too, so that both stay equal). Other patterns are stretched slightly, shapes included
+  - Lines, dots, triangles, hexagons and octagons keep their shape and size; only the gap changes (for lines with Same as width on, the width changes too, so that both stay equal)
+  - The checkerboard and gingham, and triangles, hexagons and octagons with no gap, leave no space to adjust, so their count and size change to keep their proportions as close as possible to the original
   - Half, and any fit of the gingham, ignores Remove Shapes Cut by the Edge
 - Color: a swatch of the InDesign document (CMYK or RGB). Spot colors are converted to their CMYK or RGB values. The light squares of the gingham are 50% of this color
 - Background: sets the fill of the objects to the chosen swatch. It covers the whole object, including the margin. Leave As Is (default) keeps the current fill, and None removes it. It is not part of the .ai file
@@ -62,7 +63,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 - Scale: scales only the pattern (1-1000%). Not used for the basic patterns
 - Angle: rotates only the pattern. For a rotated object, the angle is relative to the object. For diagonal lines it is added to their 45 degrees. Not used by Dots (Random)
 - Margin: space between the object's edge and the pattern. The pattern fills the shape moved inward by this width, following ellipses and rounded corners too. For dots, it is combined with Offset
-- Remove Shapes Cut by the Edge: when on (default), only the dots, checkerboard and gingham squares, triangles or hexagons that fit completely inside the object's shape (inside the margin, if any) are placed. When off, those crossing the edge are kept and cropped by the shape, and Offset for dots is not used. Not used for lines or library and document patterns
+- Remove Shapes Cut by the Edge: when on (default), only the dots, checkerboard and gingham squares, triangles, hexagons or octagons that fit completely inside the object's shape (inside the margin, if any) are placed. When off, those crossing the edge are kept and cropped by the shape, and Offset for dots is not used. Not used for lines or library and document patterns
 - Expand Pattern: saves the pattern as regular paths. You can edit each shape in Illustrator, but it is no longer a pattern fill or strokes
   - Pathfinder Crop cuts off everything outside the object's shape, so there is no clipping mask, and the paths of the gingham do not overlap
   - Not available when Make a Pattern Swatch is on
@@ -78,13 +79,13 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 
 - The .ai files are saved in a "Links" folder next to the InDesign document (created if missing). Existing files are never overwritten.
 - File names use only letters, digits and hyphens: "document-pattern-01.ai". Other characters in the document name, such as Japanese, are dropped; if nothing is left, the name is "pattern-01.ai".
-- A sample shows an area of about 42 mm square at 100%. It does not reflect the scale and angle. Samples of lines, triangles and hexagons (size-to-gap ratio and color) and the checkerboard and gingham (color only) are schematic. Samples of dots reflect every setting except the offset and overflow.
+- A sample shows an area of about 42 mm square at 100%. It does not reflect the scale and angle. Samples of lines, triangles, hexagons and octagons (size-to-gap ratio and color) and the checkerboard and gingham (color only) are schematic. Samples of dots reflect every setting except the offset and overflow.
 - Library samples are made in Illustrator the first time you choose the library and kept in `~/Library/Application Support/IdPatternFill/samples`, so they appear at once from then on.
 - With several objects selected, the preview shows the first one, before rotation and flipping.
 - When the pattern is too fine to see as a whole, the preview enlarges the center. Exact dot positions (or the arrangement, for random) may then differ from the result.
 - For patterns from libraries and documents, the preview scales an image made when the source was loaded. It ignores the angle, and the pattern may start at a different position. Click Update to render the preview in Illustrator exactly as it will be placed (the dialog closes and reopens).
 - When shapes cut by the edge are removed, the rest are arranged around the object's center so that as many as possible fit (above 10,000 shapes, one is simply placed at the center).
-- The limit is about 50,000 dots, filled squares, triangles or hexagons per object (10,000 for random).
+- The limit is about 50,000 dots, filled squares, triangles, hexagons or octagons per object (10,000 for random).
 - Corner options such as rounded corners are taken into account for rectangles only. On other shapes, dots may be cut off at such corners.
 - Changing the object's shape or size after placing does not rearrange the dots. Run the script again.
 - When the color is RGB, the .ai of a basic pattern is an RGB document.
@@ -106,13 +107,15 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 | Item | Value |
 | --- | --- |
 | File | `jsx/frame/IdPatternFill.jsx` |
-| Version | v1.11.0 |
+| Version | v1.12.0 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-31 |
 | Last updated | 2027-01-01 |
 
 ### Update History
 
+- v1.12.0 (2027-01-01) Added octagons to the basic patterns. Fit to edges now keeps the proportions of squares, triangles and hexagons as close as possible to the original
+- v1.11.1 (2027-01-01) Unified the wording for "pattern" in the Japanese dialog (no change to the English dialog)
 - v1.11.0 (2027-01-01) Expand Pattern now cuts off overflow and overlaps with Pathfinder Crop, and works with every basic pattern. The script now retries when Illustrator fails by chance
 - v1.10.0 (2027-01-01) Added Make a Pattern Swatch for evenly spaced dots, lines, the checkerboard and the gingham
 - v1.9.1 (2026-12-31) Fit to edges now defaults to Whole
