@@ -21,6 +21,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 - Patterns are previewed in the dialog, inside the selected object's shape
 - Set the scale, angle and margin
 - Optionally expand the pattern to regular paths
+- Optionally fill the .ai file with a pattern swatch, for evenly spaced dots, lines, the checkerboard and the gingham
 - Fill several objects at once (one .ai file is made for each object, at its size)
 - The pattern is cropped by the object's shape: rectangles, ellipses, polygons and so on
 - The files are linked, so you can edit an .ai in Illustrator and update the link
@@ -62,7 +63,12 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 - Angle: rotates only the pattern. For a rotated object, the angle is relative to the object. For diagonal lines it is added to their 45 degrees. Not used by Dots (Random)
 - Margin: space between the object's edge and the pattern. The pattern fills the shape moved inward by this width, following ellipses and rounded corners too. For dots, it is combined with Offset
 - Remove Shapes Cut by the Edge: when on (default), only the dots, checkerboard and gingham squares, triangles or hexagons that fit completely inside the object's shape (inside the margin, if any) are placed. When off, those crossing the edge are kept and cropped by the shape, and Offset for dots is not used. Not used for lines or library and document patterns
-- Expand Pattern: saves the pattern fill (strokes for the basic lines) as regular paths. You can edit each shape in Illustrator, but it is no longer a pattern fill. Basic patterns other than lines are always regular paths
+- Expand Pattern: saves the pattern fill (strokes for the basic lines) as regular paths. You can edit each shape in Illustrator, but it is no longer a pattern fill. Basic patterns other than lines are always regular paths unless Make a Pattern Swatch is on
+- Make a Pattern Swatch: instead of placing separate shapes, makes an .ai file filled with a pattern swatch that holds one repeat (off by default). Open the file in Illustrator to edit it as a pattern
+  - Available for dots (except random, and with no size jitter), lines, the checkerboard and the gingham
+  - Fit to edges, Angle and Margin work the same as with separate shapes
+  - Shapes crossing the edge are cut there. Remove Shapes Cut by the Edge, Offset for dots and Expand Pattern for lines are not used
+  - The swatch is named after the pattern, size and gap, for example "Dots (Grid) 3mm-3mm" (the adjusted values when fitted to the edges)
 - Replace Existing Content: when on (default), images and other content in the objects are removed and replaced with the pattern. When off, objects that already have content are skipped
 - Reset (button at the lower left): returns every setting to its default, except the source and the selected pattern
 
@@ -87,7 +93,9 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 - Undo does not delete the .ai files. Delete them yourself if you do not need them.
 - Text frames, lines and locked objects are skipped.
 - When a group is selected, each object inside it is filled.
-- The script does not create new patterns. Make them in Illustrator with Object > Pattern > Make.
+- The pattern swatch is made inside the .ai file. It is not added to InDesign's swatches.
+- On screen or in PDF viewers, an .ai filled with a pattern swatch may show hairlines where its tiles meet, or look slightly shifted (tightly spaced dots and the gingham, for example). If that matters, turn off Make a Pattern Swatch.
+- Apart from the basic patterns, the script does not create new patterns. Make them in Illustrator with Object > Pattern > Make.
 - Tested with InDesign 2027 and Illustrator 2027.
 
 ### Script info
@@ -95,13 +103,14 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 | Item | Value |
 | --- | --- |
 | File | `jsx/frame/IdPatternFill.jsx` |
-| Version | v1.9.1 |
+| Version | v1.10.0 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-31 |
-| Last updated | 2026-12-31 |
+| Last updated | 2027-01-01 |
 
 ### Update History
 
+- v1.10.0 (2027-01-01) Added Make a Pattern Swatch for evenly spaced dots, lines, the checkerboard and the gingham
 - v1.9.1 (2026-12-31) Fit to edges now defaults to Whole
 - v1.9.0 (2026-12-31) Added gingham, and the Background, Fit to edges and Same as width settings, to the basic patterns. The pitch, measured between centers, is now a gap measured between the shapes (saved values are converted)
 - v1.8.0 (2026-12-31) Added Remove Shapes Cut by the Edge, which also works for the checkerboard, triangles and hexagons (it replaces Keep Overflowing Dots). Added a Reset button
