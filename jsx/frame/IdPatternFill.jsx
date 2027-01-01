@@ -15,7 +15,7 @@ Name=選択したオブジェクトに Illustrator のパターンを貼り込�
 Name[en]=Fill the selected objects with an Illustrator pattern
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.16.0
+Version=1.16.1
 Release-Date=2026-12-31
 Tags=frame,フレーム
 X-com.swwwitch-Script-Name=IdPatternFill
@@ -77,7 +77,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.16.0",
+    "Version": "1.16.1",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-12-31",
     "Name": "選択したオブジェクトに Illustrator のパターンを貼り込む",
@@ -1212,7 +1212,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 ja: "角度やパターンの位置も配置と同じプレビューを、Illustrator で作ります。ダイアログボックスをいったん閉じて、開き直します",
                 en: "Renders the preview in Illustrator exactly as it will be placed, including the angle. The dialog closes and reopens"
             },
-            previewBackdrop: { ja: "プレビューの背景の色です。作成するパターンには影響しません", en: "The color behind the preview. It does not affect the pattern that is made" },
+            previewBackdrop: { ja: "プレビューと見本の背景の色です。作成するパターンには影響しません", en: "The color behind the preview and the samples. It does not affect the pattern that is made" },
             reset: { ja: "［参照元］とパターンの選択を除く、すべての設定を初期値に戻します", en: "Returns every setting to its default, except the source and the selected pattern" },
             reshuffle: { ja: "ランダムな並びと大きさのゆらぎを引き直します", en: "Draws a new random arrangement and size jitter" },
             basicColor: { ja: "InDesign のドキュメントのスウォッチ（CMYK・RGB）から選びます。ギンガムチェックの薄いマスは、このカラーの50%です", en: "Swatches of the InDesign document (CMYK and RGB). The light squares of the gingham are 50% of this color" },
@@ -4244,7 +4244,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      * @returns {{patterns: Array<string>, samples: Array<string>}|null} 中身。失敗したら知らせて null
      */
     function readLibraryContent(libraryFile, illustratorTarget) {
-        var cacheKey = getChecksum([libraryFile.fsName, libraryFile.modified.getTime(), SAMPLE_SIDE_PT, SAMPLE_RESOLUTION, PREVIEW_AREA_PT, PREVIEW_RESOLUTION, "transparent"].join("|"));
+        var cacheKey = getChecksum([libraryFile.fsName, libraryFile.modified.getTime(), SAMPLE_SIDE_PT, SAMPLE_RESOLUTION, PREVIEW_AREA_PT, PREVIEW_RESOLUTION, "transparent samples"].join("|"));
         var cacheFolder = new Folder(Folder.userData.fsName + "/" + SCRIPT_NAME + "/samples/" + cacheKey);
         var cacheFile = new File(cacheFolder.fsName + "/list.txt");
         var cachedContent = readCachedContent(cacheFile);
@@ -4718,6 +4718,14 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         }
 
         /**
+         * 見本の背景の色を返す。［背景色］でカラーを選んでいなければ、プレビューの背景に合わせる
+         * @returns {Array<number>} 色
+         */
+        function getSampleBackground() {
+            return getBackgroundColor() || samplePicker.getBackdrop().color;
+        }
+
+        /**
          * 今の設定で基本パターンの見本を描く関数を返す
          * @param {Object} basicPattern - BASIC_PATTERNS の1つ
          * @returns {Function} 描く関数
@@ -4727,12 +4735,12 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 var colorChoice = getSelectedColor();
                 var sampleSettings = readBasicInputs();
                 if (basicPattern.shape === "dot") {
-                    drawDotSample(canvasGraphics, offset, side, createDotLayout(basicPattern, sampleSettings, 0), toPreviewColor(colorChoice), getBackgroundColor() || [1, 1, 1, 1]);
+                    drawDotSample(canvasGraphics, offset, side, createDotLayout(basicPattern, sampleSettings, 0), toPreviewColor(colorChoice), getSampleBackground());
                     return;
                 }
                 drawLineSample(canvasGraphics, offset, side, basicPattern, {
                     sizeRatio: sampleSettings.basicSizeMm * MM_TO_PT / getPitchX(sampleSettings),
-                    color: toPreviewColor(colorChoice), backgroundColor: getBackgroundColor() || [1, 1, 1, 1]
+                    color: toPreviewColor(colorChoice), backgroundColor: getSampleBackground()
                 });
             };
         }
@@ -4992,7 +5000,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             backdropRadio.helpTip = getLabel("tooltip.previewBackdrop");
             backdropRadio.onClick = function () {
                 currentBackdrop = backdrop;
-                updatePreview();
+                redrawCells();
             };
             backdropRadios.push(backdropRadio);
         }
@@ -5037,6 +5045,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 if (typeof sampleImages[patternIndex] === "function") {
                     sampleImages[patternIndex](canvasGraphics, SAMPLE_CELL_INSET, imageSide);
                 } else if (sampleImages[patternIndex]) {
+                    fillThumbnailRect(canvasGraphics, SAMPLE_CELL_INSET, SAMPLE_CELL_INSET, imageSide, imageSide, currentBackdrop.color);
                     canvasGraphics.drawImage(sampleImages[patternIndex], SAMPLE_CELL_INSET, SAMPLE_CELL_INSET, imageSide, imageSide);
                 } else {
                     fillThumbnailRect(canvasGraphics, SAMPLE_CELL_INSET, SAMPLE_CELL_INSET, imageSide, imageSide, emptyColor);
@@ -5393,7 +5402,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                     var captureOptions = new ImageCaptureOptions();
                     captureOptions.resolution = job.resolution;
                     captureOptions.antiAliasing = true;
-                    captureOptions.transparency = false;
+                    /* プレビューの背景が見えるように、見本もプレビューも透明な部分を残す / keep the gaps transparent so that the backdrop shows through */
+                    captureOptions.transparency = true;
                     for (var k = 0; k < drawCount; k++) {
                         var left = artboardRect[0] + (k % columns) * pitch;
                         var top = artboardRect[1] - Math.floor(k / columns) * pitch;
@@ -5410,8 +5420,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                     previewRectangle.stroked = false;
                     previewRectangle.filled = true;
                     captureOptions.resolution = job.previewResolution;
-                    /* プレビューの背景が見えるように、透明な部分を残す / keep the gaps transparent so that the backdrop shows through */
-                    captureOptions.transparency = true;
                     for (var p = 0; p < drawCount; p++) {
                         previewRectangle.fillColor = target.colors[p];
                         var previewPath = job.folderPath + "/p" + d + "-" + p + ".png";
