@@ -77,6 +77,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
   - Shapes crossing the edge are cut there. Remove Shapes Cut by the Edge and Expand Pattern are not used
   - The swatch is named after the pattern, size and gap, for example "Dots (Grid) 3mm-3mm" (the adjusted values when fitted to the edges)
 - Replace Existing Content: when on (default), images and other content in the objects are removed and replaced with the pattern. When off, objects that already have content are skipped
+- Preview backdrop (below the preview): white (default), gray or black, for checking white patterns and light colors. It does not affect the pattern that is made
 - Reset (button at the lower left): returns every setting to its default, except the source and the selected pattern
 
 ### Notes and limitations
@@ -111,7 +112,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 | Item | Value |
 | --- | --- |
 | File | `jsx/frame/IdPatternFill.jsx` |
-| Version | v1.15.0 |
+| Version | v1.16.0 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-31 |
 | Last updated | 2027-01-01 |
@@ -119,6 +120,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 
 ### Update History
 
+- v1.16.0 (2027-01-01) Added Preview backdrop, which sets the color behind the preview to white, gray or black. The "Pattern" line below the samples now reads "Selected pattern"
 - v1.15.0 (2027-01-01) Margin now accepts negative values and replaces Offset for dots. Fixed the preview showing shapes beyond the object's edge, which the object actually cuts off
 - v1.14.1 (2027-01-01) The status text below the preview is now blank when the whole object is shown. Make a Pattern Swatch is now dimmed while Expand Pattern is on. Moved Remove Shapes Cut by the Edge below Fit to edges in the basic pattern settings
 - v1.14.0 (2027-01-01) The Color and Background menus now list grouped swatches under the name of their color group
