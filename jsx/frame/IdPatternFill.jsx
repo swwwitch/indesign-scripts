@@ -15,7 +15,7 @@ Name=選択したオブジェクトに Illustrator のパターンを貼り込�
 Name[en]=Fill the selected objects with an Illustrator pattern
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.18.1
+Version=1.18.2
 Release-Date=2026-12-31
 Tags=frame,フレーム
 X-com.swwwitch-Script-Name=IdPatternFill
@@ -77,7 +77,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.18.1",
+    "Version": "1.18.2",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-12-31",
     "Name": "選択したオブジェクトに Illustrator のパターンを貼り込む",
@@ -143,7 +143,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     var DEFAULT_WAVE = "wave";            /* 波線の［形］の初期値（BASIC_PATTERNS の group が "wave" の key）/ default shape of the wave sample */
     var DEFAULT_GRID = "gridLines";       /* 方眼の［形］の初期値（BASIC_PATTERNS の group が "grid" の key）/ default shape of the grid sample */
     var DEFAULT_CONFETTI = "confetti";    /* コンフェッティの［形］の初期値（BASIC_PATTERNS の group が "confetti" の key）/ default kind of the confetti sample */
-    var DEFAULT_POLYGON = "triangle";     /* ［形］の初期値（BASIC_PATTERNS の group が "polygon" の key）/ default shape of the polygon sample */
+    var DEFAULT_POLYGON = "honeycomb";    /* ［形］の初期値（BASIC_PATTERNS の group が "polygon" の key）/ default shape of the polygon sample */
     var DEFAULT_DOT_ARRANGEMENT = "dotGrid"; /* ドット以外を選んでいるときの［並べ方］の表示（BASIC_PATTERNS のドットの key）/ shown in the Layout menu while the pattern is not dots */
     var DEFAULT_EDGE_FIT = "full";        /* 両端の扱いの初期値 / default fit to the edges */
     var EDGE_FITS = ["none", "half", "full"]; /* 両端の扱い：なし、半分、ぴったり / no fit, half a shape at each edge, a whole shape at each edge */
@@ -215,8 +215,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         { key: "dotStaggered", shape: "dot", layout: "grid", baseAngle: 45, hidesSample: true },
         { key: "dotBrick", shape: "dot", layout: "brick", baseAngle: 0, hidesSample: true },
         { key: "dotBrickVertical", shape: "dot", layout: "brickVertical", baseAngle: 0, hidesSample: true },
-        { key: "dotHexagon", shape: "dot", layout: "hexagon", baseAngle: 0, hidesSample: true },
-        { key: "honeycomb", shape: "honeycomb", baseAngle: 0 },
+        { key: "dotHexagon", shape: "dot", layout: "hexagon", baseAngle: 0 },
         { key: "dotRandom", shape: "dot", layout: "random", baseAngle: 0 },
         { key: "confetti", shape: "confetti", layout: "random", baseAngle: 0, group: "confetti" },
         { key: "confettiDetailed", shape: "confetti", isDetailed: true, layout: "random", baseAngle: 0, group: "confetti", hidesSample: true },
@@ -230,7 +229,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         { key: "gridLinesOpen", shape: "gridLines", isOpen: true, baseAngle: 0, group: "grid", hidesSample: true },
         { key: "checker", shape: "checker", baseAngle: 0 },
         { key: "gingham", shape: "gingham", baseAngle: 0 },
-        { key: "triangle", shape: "triangle", baseAngle: 0, group: "polygon" },
+        { key: "honeycomb", shape: "honeycomb", baseAngle: 0, group: "polygon" },
+        { key: "triangle", shape: "triangle", baseAngle: 0, group: "polygon", hidesSample: true },
         { key: "hexagon", shape: "hexagon", baseAngle: 0, group: "polygon", hidesSample: true },
         { key: "diamond", shape: "diamond", baseAngle: 0, group: "polygon", hidesSample: true }
     ];
@@ -1277,7 +1277,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 ja: "角度やパターンの位置も配置と同じプレビューを、Illustrator で作ります。ダイアログボックスをいったん閉じて、開き直します",
                 en: "Renders the preview in Illustrator exactly as it will be placed, including the angle. The dialog closes and reopens"
             },
-            polygon: { ja: "並べる図形。見本の三角形・六角形・ダイヤを切り替えます", en: "The shape to place. Switches the sample between triangles, hexagons and diamonds." },
+            polygon: { ja: "並べる図形。見本のハニカム・三角形・六角形・ダイヤを切り替えます。［ハニカム］は、線で六角形の網目を作ります", en: "The shape to place. Switches the sample between the honeycomb, triangles, hexagons and diamonds. Honeycomb draws a mesh of hexagons with lines" },
             lineDirection: { ja: "斜線の向き。見本の線も切り替わります", en: "The direction of the diagonal lines. The sample changes, too" },
             wave: { ja: "線の形。見本の波線・ジグザグを切り替えます", en: "The shape of the lines. Switches the sample between wavy lines and zigzag" },
             grid: { ja: "方眼の形。［交点なし］は、線を交わる手前で切ります（間隔が 0 のときは切りません）", en: "The shape of the grid. Open Corners stops the lines short of each crossing (not when the gap is 0)" },
@@ -2342,7 +2342,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             lineKey: savedValues[25] || DEFAULT_LINE,
             waveKey: savedValues[26] || DEFAULT_WAVE,
             gridKey: savedValues[27] || DEFAULT_GRID,
-            polygonKey: savedValues[28] || DEFAULT_POLYGON,
+            /* 28番目は v1.18.1 までの値。当時の初期値「三角形」は引き継がない / slot 28 is from up to v1.18.1, whose default "triangle" is not carried over */
+            polygonKey: savedValues[31] || DEFAULT_POLYGON,
             sizeGradient: savedValues[29] || DEFAULT_SIZE_GRADIENT,
             confettiKey: savedValues[30] || DEFAULT_CONFETTI,
             basicGapYMm: numberAt(20, numberAt(19, previousGap)),
@@ -2394,7 +2395,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             "", settings.linksPitch, settings.sizeJitter, settings.density, "", settings.keepsOverflow,
             settings.replacesContent, settings.marginMm, settings.backgroundName, "",
             settings.basicGapMm, settings.basicGapYMm, settings.matchesGap, settings.edgeFit, settings.makesSwatch, settings.previewBackdrop,
-            settings.lineKey, settings.waveKey, settings.gridKey, settings.polygonKey, settings.sizeGradient, settings.confettiKey].join("\t"));
+            settings.lineKey, settings.waveKey, settings.gridKey, "", settings.sizeGradient, settings.confettiKey, settings.polygonKey].join("\t"));
     }
 
     // =========================================
@@ -6081,7 +6082,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             matchCheckbox.enabled = !isBasic || usesGap;
             if (usesGap) matchCheckbox.text = getLabel("checkbox." + basicPattern.shape + "MatchesGap");
             dotPanel.enabled = isDot || isStraightLine || groupName !== "";
-            var isPolygon = groupName === "polygon" || isConfetti; /* ゆらぎと密度の扱いは、コンフェッティも同じ / confetti takes size jitter and density in the same way */
+            var isPolygon = (groupName === "polygon" && !isLine) || isConfetti; /* ゆらぎと密度の扱いは、コンフェッティも同じ / confetti takes size jitter and density in the same way */
             var sizeJitter = readNumber(jitterInput.text, DEFAULT_SIZE_JITTER);
             gradientRowGroup.enabled = isDot || isStraightLine;
             setSteppedFieldEnabled(jitterInput, isDot || isPolygon);

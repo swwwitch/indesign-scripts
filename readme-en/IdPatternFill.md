@@ -56,7 +56,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 
 #### Dot Settings (when a dot pattern is selected)
 
-- Layout: Grid, Staggered, Brick by Row, Brick by Column, Hexagon or Random. It is linked with the selected sample, so you can choose in either place. Staggered, Brick by Row, Brick by Column and Hexagon have no sample and are available only here.
+- Layout: Grid, Staggered, Brick by Row, Brick by Column, Hexagon or Random. It is linked with the selected sample, so you can choose in either place. Staggered, Brick by Row and Brick by Column have no sample and are available only here.
 - Gradient: changes the dot size gradually from 0% to 100% across the object (100% is the given diameter), toward the right, left, bottom or top. With a margin, it runs across the area inside it. The dots stay in place
 - Size jitter: varies the dot size. Dots shrink from the given diameter by up to this percentage (0-90%)
 - Density: share of the randomly placed dots to keep. Used only by Dots (Random)
@@ -94,7 +94,7 @@ Shown in the same place as Dot Settings.
 
 Shown in the same place as Dot Settings.
 
-- Shape: triangles, hexagons or diamonds. They share one sample, which changes to the chosen shape. Option-clicking the sample switches to the next shape
+- Shape: honeycomb, triangles, hexagons or diamonds. They share one sample, which changes to the chosen shape. Option-clicking the sample switches to the next shape
 - Size jitter: varies the size of the polygons. They shrink from the given size by up to this percentage (0-90%)
 - Density: share of the polygons to keep. The rest are removed at random without changing the arrangement
 - Reshuffle: draws new sizes and a new choice of polygons to remove
@@ -151,7 +151,7 @@ Shown in the same place as Dot Settings.
 | Item | Value |
 | --- | --- |
 | File | `jsx/frame/IdPatternFill.jsx` |
-| Version | v1.18.1 |
+| Version | v1.18.2 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-31 |
 | Last updated | 2027-01-02 |
@@ -159,6 +159,7 @@ Shown in the same place as Dot Settings.
 
 ### Update History
 
+- v1.18.2 (2027-01-02) Restored the Dots (Hexagon) sample. The polygon sample is now Honeycomb by default; choose triangles, hexagons or diamonds in Shape or by Option-clicking the sample
 - v1.18.1 (2027-01-02) Made the dialog faster: samples are computed again only when a related value changes, and confetti is computed faster. The confetti sample no longer reflects the width-to-gap ratio
 - v1.18.0 (2027-01-02) Confetti is now scattered more evenly. Added Confetti (Detailed), which uses shorter strips and more of them with the same width and gap; choose it in Shape or by Option-clicking the sample. The Dots (Hexagon) sample is replaced by Honeycomb, formerly Hexagons (Honeycomb) in the polygon Shape menu; choose Dots (Hexagon) in Layout
 - v1.17.0 (2027-01-02) Added Wavy Lines, Zigzag, Grid Lines, Grid Lines (Open Corners), Hexagons (Honeycomb), Diamonds and Confetti to the basic patterns. Added Gradient for dots and for horizontal, vertical and diagonal lines, which changes the dot size or the line width from 0% to 100% across the object in one of four directions. Added a slider below Diameter (Width, Side). Added Layout to the dot settings, linked with the selected sample, and removed the staggered and brick samples. Rising and falling diagonal lines, wavy lines and zigzag, the two kinds of grid lines, and the polygons now each share one sample; switch them in Direction or Shape, or by Option-clicking the sample. Size jitter, Density and Reshuffle now also work for polygons. Samples are now grouped by kind, one kind per row, and larger (3 rows of 4). Added a menu with 45°, 90° and 180° beside Angle. Replaced the Expand Pattern and Make a Pattern Swatch checkboxes with the Pattern radio buttons (None, Expand, Swatch), set to Expand by default. Merged the Finishing panel into Options. Preview backdrop is now called Backdrop and sits beside Update. Removed Octagons from the polygons. Pattern fills now get a Transform effect (100%, patterns only), so they can be adjusted later
