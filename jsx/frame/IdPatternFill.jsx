@@ -15,7 +15,7 @@ Name=選択したオブジェクトに Illustrator のパターンを貼り込�
 Name[en]=Fill the selected objects with an Illustrator pattern
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.14.0
+Version=1.14.1
 Release-Date=2026-12-31
 Tags=frame,フレーム
 X-com.swwwitch-Script-Name=IdPatternFill
@@ -77,7 +77,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.14.0",
+    "Version": "1.14.1",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-12-31",
     "Name": "選択したオブジェクトに Illustrator のパターンを貼り込む",
@@ -1165,7 +1165,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             previewNone: { ja: "プレビューはありません", en: "No preview" },
             previewNoAngle: { ja: "プレビュー：角度は未反映", en: "Preview: angle not applied" },
             previewExact: { ja: "プレビュー：配置と同じ状態", en: "Preview: same as the result" },
-            previewWhole: { ja: "プレビュー：オブジェクト全体", en: "Preview: whole object" },
             previewCenter: { ja: "プレビュー：中央を拡大表示", en: "Preview: center, enlarged" }
         },
         tooltip: {
@@ -2920,7 +2919,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      * @param {FillSettings} settings - 設定
      * @param {Array<number>} canvasSize - 描く範囲の [幅, 高さ]（px）
      * @returns {Object} プレビュー。scale 倍率、isCropped 中央だけか、dots ドット、bands 線や多角形の頂点（pt、中心が原点）、needsMask 形で切り抜く必要があるか、
-     *     statusKey 状態の文言のキー、canRender［更新］を使えるか
+     *     statusKey 状態の文言のキー（全体が見えていれば空）、canRender［更新］を使えるか
      */
     function computePreview(frameShape, basicPattern, settings, canvasSize) {
         var isDot = (basicPattern.shape === "dot");
@@ -2934,7 +2933,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         var scale = Math.max(fitScale, PREVIEW_MIN_PITCH / minPitch);
         var preview = {
             scale: scale, isCropped: scale > fitScale, dots: [], bands: [], needsMask: basicPattern.shape === "line" || keepsCutShapes(basicPattern, settings), margin: settings.marginMm * MM_TO_PT,
-            statusKey: scale > fitScale ? "previewCenter" : "previewWhole", canRender: false
+            statusKey: scale > fitScale ? "previewCenter" : "", canRender: false
         };
         var viewWidth = Math.min(frameShape.width, canvasSize[0] / scale);
         var viewHeight = Math.min(frameShape.height, canvasSize[1] / scale);
@@ -2983,7 +2982,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         if (isCropped) scale = Math.max(scale, canvasSize[0] / imageSize[0], canvasSize[1] / imageSize[1]);
         return {
             scale: scale, isCropped: isCropped, dots: [], bands: [], needsMask: true, margin: margin, image: image, imageSize: imageSize,
-            statusKey: !image ? "previewNone" : (isCropped ? "previewCenter" : "previewWhole"), canRender: false
+            statusKey: !image ? "previewNone" : (isCropped ? "previewCenter" : ""), canRender: false
         };
     }
 
@@ -4436,6 +4435,13 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             fitRadios.push(fitRadio);
         }
         selectEdgeFit(settings.edgeFit);
+        /* ［両端のフィット］のラジオボタンと左をそろえる / line up with the radio buttons above */
+        var removeRowGroup = basicPanel.add("group");
+        setupRow(removeRowGroup, "left", 6);
+        removeRowGroup.margins = [FIELD_LABEL_WIDTH + 6, 0, 0, 0];
+        var fitCheckbox = removeRowGroup.add("checkbox", undefined, getLabel("checkbox.removesCutShapes"));
+        fitCheckbox.value = !settings.keepsOverflow;
+        fitCheckbox.helpTip = getLabel("tooltip.removesCutShapes");
         var colorRowGroup = basicPanel.add("group");
         setupRow(colorRowGroup, "left", 6);
         var colorLabel = colorRowGroup.add("statictext", undefined, labelText("fieldLabel.basicColor"));
@@ -4511,9 +4517,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         var finishPanel = settingsColumn.add("panel", undefined, getLabel("panel.finish"));
         setupPanel(finishPanel, SETTINGS_SPACING);
         finishPanel.alignment = ["fill", "fill"];
-        var fitCheckbox = finishPanel.add("checkbox", undefined, getLabel("checkbox.removesCutShapes"));
-        fitCheckbox.value = !settings.keepsOverflow;
-        fitCheckbox.helpTip = getLabel("tooltip.removesCutShapes");
         var expandCheckbox = finishPanel.add("checkbox", undefined, getLabel("checkbox.expandsPattern"));
         expandCheckbox.value = settings.expandsPattern;
         expandCheckbox.helpTip = getLabel("tooltip.expandsPattern");
@@ -4800,7 +4803,9 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             fitRowGroup.enabled = isBasic && canFitEdges(basicPattern, angle);
             fitCheckbox.enabled = isBasic && !isLine && !cutsShapes && !isSwatch;
             expandCheckbox.enabled = !isSwatch;
-            swatchCheckbox.enabled = canSwatch;
+            /* ［パターンを拡張］と［パターンスウォッチにする］は、一方がオンなら、もう一方を使えなくする（両方オンならスウォッチを優先）
+               Expanding and making a swatch exclude each other; the swatch wins when both are on */
+            swatchCheckbox.enabled = canSwatch && !(expandCheckbox.value && !isSwatch);
             redrawSteppersIn(basicPanel);
             redrawSteppersIn(dotPanel);
         }
@@ -4858,6 +4863,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         };
         fitCheckbox.onClick = refreshDots;
         swatchCheckbox.onClick = refreshDots;
+        expandCheckbox.onClick = refreshDots;
         afterCommit(offsetInput, samplePicker.redraw);
         afterCommit(marginInput, samplePicker.redraw);
         resetButton.onClick = resetInputs;
@@ -4941,7 +4947,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
          */
         function updatePreview() {
             preview = previewer.compute(previewSize);
-            previewText.text = getLabel("statusText." + preview.statusKey);
+            /* オブジェクト全体が見えているときは、知らせることがないので空にする / nothing to say when the whole object is shown */
+            previewText.text = preview.statusKey ? getLabel("statusText." + preview.statusKey) : "";
             renderButton.enabled = preview.canRender;
             redrawThumbnailCanvas(previewCanvas);
         }

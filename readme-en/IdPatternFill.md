@@ -49,6 +49,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
   - Lines, dots, triangles, hexagons and octagons keep their shape and size; only the gap changes (for lines with Same as width on, the width changes too, so that both stay equal)
   - The checkerboard and gingham, and triangles, hexagons and octagons with no gap, leave no space to adjust, so their count and size change to keep their proportions as close as possible to the original
   - Half, and any fit of the gingham, ignores Remove Shapes Cut by the Edge
+- Remove Shapes Cut by the Edge: when on (default), only the dots, checkerboard and gingham squares, triangles, hexagons or octagons that fit completely inside the object's shape (inside the margin, if any) are placed. When off, those crossing the edge are kept and cropped by the shape, and Offset for dots is not used. Not used for lines or library and document patterns
 - Color: a swatch of the InDesign document (CMYK or RGB). Spot colors are converted to their CMYK or RGB values. The light squares of the gingham are 50% of this color. Grouped swatches are listed under the name of their group
 - Background: sets the fill of the objects to the chosen swatch. It covers the whole object, including the margin. Leave As Is (default) keeps the current fill, and None removes it. It is not part of the .ai file
 
@@ -67,12 +68,12 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 
 #### Finishing
 
-- Remove Shapes Cut by the Edge: when on (default), only the dots, checkerboard and gingham squares, triangles, hexagons or octagons that fit completely inside the object's shape (inside the margin, if any) are placed. When off, those crossing the edge are kept and cropped by the shape, and Offset for dots is not used. Not used for lines or library and document patterns
 - Expand Pattern: saves the pattern as regular paths. You can edit each shape in Illustrator, but it is no longer a pattern fill or strokes
   - Pathfinder Crop cuts off everything outside the object's shape, so there is no clipping mask, and the paths of the gingham do not overlap
   - Not available when Make a Pattern Swatch is on
 - Make a Pattern Swatch: instead of placing separate shapes, makes an .ai file filled with a pattern swatch that holds one repeat (off by default). Open the file in Illustrator to edit it as a pattern
   - Available for dots (except random, and with no size jitter), lines, the checkerboard and the gingham
+  - Not available while Expand Pattern is on
   - Fit to edges, Angle and Margin work the same as with separate shapes
   - Shapes crossing the edge are cut there. Remove Shapes Cut by the Edge, Offset for dots and Expand Pattern are not used
   - The swatch is named after the pattern, size and gap, for example "Dots (Grid) 3mm-3mm" (the adjusted values when fitted to the edges)
@@ -111,7 +112,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 | Item | Value |
 | --- | --- |
 | File | `jsx/frame/IdPatternFill.jsx` |
-| Version | v1.14.0 |
+| Version | v1.14.1 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-31 |
 | Last updated | 2027-01-01 |
@@ -119,6 +120,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 
 ### Update History
 
+- v1.14.1 (2027-01-01) The status text below the preview is now blank when the whole object is shown. Make a Pattern Swatch is now dimmed while Expand Pattern is on. Moved Remove Shapes Cut by the Edge below Fit to edges in the basic pattern settings
 - v1.14.0 (2027-01-01) The Color and Background menus now list grouped swatches under the name of their color group
 - v1.13.1 (2027-01-01) Widened the space between the Source menu and the pattern count. Widened the Color and Background menus. Moved the options from Remove Shapes Cut by the Edge down into a new Finishing panel
 - v1.13.0 (2027-01-01) Shows the number of patterns in the chosen source next to the Source menu. Made the right column of the dialog more compact and moved Reshuffle next to Size jitter
