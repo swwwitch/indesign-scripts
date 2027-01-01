@@ -15,7 +15,7 @@ Name=選択したオブジェクトに Illustrator のパターンを貼り込�
 Name[en]=Fill the selected objects with an Illustrator pattern
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.13.1
+Version=1.14.0
 Release-Date=2026-12-31
 Tags=frame,フレーム
 X-com.swwwitch-Script-Name=IdPatternFill
@@ -77,7 +77,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.13.1",
+    "Version": "1.14.0",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-12-31",
     "Name": "選択したオブジェクトに Illustrator のパターンを貼り込む",
@@ -2813,19 +2813,49 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     /**
      * ドキュメントのカラーから、基本パターンに使えるもの（名前のある CMYK・RGB）を集める。特色は代替の値を使う
      * @param {Document} targetDocument - 対象のドキュメント
-     * @returns {Array<{name: string, space: string, values: Array<number>}>} カラー
+     * @returns {Array<{name: string, space: string, values: Array<number>, groupIndex: number, groupName: string}>} カラー。グループの外、各グループの順
      */
     function collectColorChoices(targetDocument) {
-        var colorChoices = [];
+        var choicesByGroup = [[]];
+        var colorPlaces = readColorPlaces(targetDocument);
         var documentColors = targetDocument.colors.everyItem().getElements();
         for (var i = 0; i < documentColors.length; i++) {
             var documentColor = documentColors[i];
             if (!documentColor.name || documentColor.model === ColorModel.REGISTRATION) continue;
             var isCmyk = (documentColor.space === ColorSpace.CMYK);
             if (!isCmyk && documentColor.space !== ColorSpace.RGB) continue;
-            colorChoices.push({ name: documentColor.name, space: isCmyk ? "CMYK" : "RGB", values: documentColor.colorValue });
+            var colorPlace = colorPlaces[documentColor.id] || { groupIndex: 0, groupName: "", order: choicesByGroup[0].length };
+            if (!choicesByGroup[colorPlace.groupIndex]) choicesByGroup[colorPlace.groupIndex] = [];
+            choicesByGroup[colorPlace.groupIndex].push({
+                name: documentColor.name, space: isCmyk ? "CMYK" : "RGB", values: documentColor.colorValue,
+                groupIndex: colorPlace.groupIndex, groupName: colorPlace.groupName, order: colorPlace.order
+            });
+        }
+        var colorChoices = [];
+        for (var j = 0; j < choicesByGroup.length; j++) {
+            if (!choicesByGroup[j]) continue;
+            if (j > 0) choicesByGroup[j].sort(function (choiceA, choiceB) { return choiceA.order - choiceB.order; });
+            colorChoices = colorChoices.concat(choicesByGroup[j]);
         }
         return colorChoices;
+    }
+
+    /**
+     * カラーグループに入っているスウォッチの、グループとその中での順番を調べる
+     * @param {Document} targetDocument - 対象のドキュメント
+     * @returns {Object} スウォッチの id → {groupIndex, groupName, order}。グループの外のものは入れない
+     */
+    function readColorPlaces(targetDocument) {
+        var colorPlaces = {};
+        /* 0番は、グループの外のスウォッチが入るルートのグループ / group 0 is the root group, which holds the ungrouped swatches */
+        for (var i = 1; i < targetDocument.colorGroups.length; i++) {
+            var colorGroup = targetDocument.colorGroups[i];
+            var groupSwatches = colorGroup.colorGroupSwatches;
+            for (var j = 0; j < groupSwatches.length; j++) {
+                colorPlaces[groupSwatches[j].swatchItemRef.id] = { groupIndex: i, groupName: colorGroup.name, order: j };
+            }
+        }
+        return colorPlaces;
     }
 
     /**
@@ -4259,6 +4289,42 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     }
 
     /**
+     * プルダウンメニューにカラーを並べる。スウォッチのグループに入っているものは、罫線とグループ名の見出し（選べない項目）の下にまとめる
+     * @param {DropDownList} dropdown - プルダウンメニュー
+     * @param {Array<Object>} colorChoices - カラー（グループの順。groupIndex はグループの外なら 0）
+     * @param {number} menuWidth - メニューの幅（px）
+     * @returns {void}
+     */
+    function addColorItems(dropdown, colorChoices, menuWidth) {
+        var groupIndex = 0;
+        for (var i = 0; i < colorChoices.length; i++) {
+            if (colorChoices[i].groupIndex !== groupIndex) {
+                groupIndex = colorChoices[i].groupIndex;
+                if (i > 0) addMenuRule(dropdown, menuWidth);
+                if (colorChoices[i].groupName) dropdown.add("item", colorChoices[i].groupName).enabled = false;
+            }
+            var colorItem = dropdown.add("item", colorChoices[i].name);
+            colorItem.colorChoice = colorChoices[i];
+            colorItem.backgroundName = colorChoices[i].name;
+        }
+    }
+
+    /**
+     * プルダウンメニューで、カラーの項目を選ぶ（罫線と見出しがあるので、カラーの番号と項目の番号は一致しない）
+     * @param {DropDownList} dropdown - プルダウンメニュー
+     * @param {Object} colorChoice - 選ぶカラー
+     * @returns {void}
+     */
+    function selectColorItem(dropdown, colorChoice) {
+        for (var i = 0; i < dropdown.items.length; i++) {
+            if (dropdown.items[i].colorChoice && dropdown.items[i].colorChoice === colorChoice) {
+                dropdown.selection = i;
+                return;
+            }
+        }
+    }
+
+    /**
      * パターンとオプションを選ぶダイアログを表示する。入力した値は settings に書き戻す
      * @param {Array<PatternSource>} patternSources - 参照元
      * @param {PatternSource} initialSource - 最初に選んでおく参照元（読み込み済みのもの）
@@ -4378,9 +4444,9 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         var colorDropdown = colorRowGroup.add("dropdownlist", undefined, []);
         colorDropdown.preferredSize.width = COLOR_LIST_WIDTH;
         colorDropdown.helpTip = getLabel("tooltip.basicColor");
+        addColorItems(colorDropdown, colorChoices, COLOR_LIST_WIDTH);
         for (var j = 0; j < colorChoices.length; j++) {
-            colorDropdown.add("item", colorChoices[j].name);
-            if (colorDropdown.selection === null || colorChoices[j].name === settings.colorName) colorDropdown.selection = j;
+            if (j === 0 || colorChoices[j].name === settings.colorName) selectColorItem(colorDropdown, colorChoices[j]);
         }
 
         var backgroundRowGroup = basicPanel.add("group");
@@ -4391,12 +4457,10 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         var backgroundDropdown = backgroundRowGroup.add("dropdownlist", undefined, []);
         backgroundDropdown.preferredSize.width = COLOR_LIST_WIDTH;
         backgroundDropdown.helpTip = getLabel("tooltip.background");
-        addBackgroundItem(getLabel("background.unchanged"), "", null);
-        addBackgroundItem(getLabel("background.none"), NO_BACKGROUND, null);
+        addBackgroundItem(getLabel("background.unchanged"), "");
+        addBackgroundItem(getLabel("background.none"), NO_BACKGROUND);
         if (colorChoices.length > 0) addMenuRule(backgroundDropdown, COLOR_LIST_WIDTH);
-        for (var backgroundIndex = 0; backgroundIndex < colorChoices.length; backgroundIndex++) {
-            addBackgroundItem(colorChoices[backgroundIndex].name, colorChoices[backgroundIndex].name, colorChoices[backgroundIndex]);
-        }
+        addColorItems(backgroundDropdown, colorChoices, COLOR_LIST_WIDTH);
         selectBackground(settings.backgroundName);
 
         var dotPanel = settingsColumn.add("panel", undefined, getLabel("panel.dots"));
@@ -4485,16 +4549,15 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         }
 
         /**
-         * 背景色の候補を1つ足す
+         * 背景色に、カラー以外の候補（［変更しない］［なし］）を1つ足す
          * @param {string} itemText - 表示する名前
          * @param {string} backgroundName - settings の backgroundName に入れる値
-         * @param {Object|null} colorChoice - カラー（［変更しない］［なし］では null）
          * @returns {void}
          */
-        function addBackgroundItem(itemText, backgroundName, colorChoice) {
+        function addBackgroundItem(itemText, backgroundName) {
             var backgroundItem = backgroundDropdown.add("item", itemText);
             backgroundItem.backgroundName = backgroundName;
-            backgroundItem.colorChoice = colorChoice;
+            backgroundItem.colorChoice = null;
         }
 
         /**
@@ -4539,7 +4602,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             settings.keepsOverflow = !fitCheckbox.value;
             settings.edgeFit = getEdgeFit();
             if (backgroundDropdown.selection) settings.backgroundName = backgroundDropdown.selection.backgroundName;
-            if (colorDropdown.selection) settings.colorName = colorChoices[colorDropdown.selection.index].name;
+            if (colorDropdown.selection) settings.colorName = colorDropdown.selection.colorChoice.name;
             settings.scale = readNumber(scaleInput.text, DEFAULT_SCALE);
             settings.angle = readNumber(angleInput.text, DEFAULT_ANGLE);
             settings.marginMm = readNumber(marginInput.text, DEFAULT_MARGIN_MM);
@@ -4593,7 +4656,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
          * @returns {{space: string, values: Array<number>}} カラー
          */
         function getSelectedColor() {
-            return colorDropdown.selection ? colorChoices[colorDropdown.selection.index] : { space: "RGB", values: [0, 0, 0] };
+            return colorDropdown.selection ? colorDropdown.selection.colorChoice : { space: "RGB", values: [0, 0, 0] };
         }
 
         /**
@@ -4661,7 +4724,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             linkCheckbox.value = DEFAULT_LINKS_PITCH;
             for (var i = colorChoices.length - 1; i >= 0; i--) {
                 if (i === 0 || colorChoices[i].name === DEFAULT_COLOR_NAME) {
-                    colorDropdown.selection = i;
+                    selectColorItem(colorDropdown, colorChoices[i]);
                     break;
                 }
             }
