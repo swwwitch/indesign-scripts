@@ -49,7 +49,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
   - Lines, dots, triangles, hexagons and octagons keep their shape and size; only the gap changes (for lines with Same as width on, the width changes too, so that both stay equal)
   - The checkerboard and gingham, and triangles, hexagons and octagons with no gap, leave no space to adjust, so their count and size change to keep their proportions as close as possible to the original
   - Half, and any fit of the gingham, ignores Remove Shapes Cut by the Edge
-- Remove Shapes Cut by the Edge: when on (default), only the dots, checkerboard and gingham squares, triangles, hexagons or octagons that fit completely inside the object's shape (inside the margin, if any) are placed. When off, those crossing the edge are kept and cropped by the shape, and Offset for dots is not used. Not used for lines or library and document patterns
+- Remove Shapes Cut by the Edge: when on (default), only the dots, checkerboard and gingham squares, triangles, hexagons or octagons that fit completely inside the object's shape (inside the margin, if any) are placed. When off, those crossing the edge are kept and cropped by the shape. Not used for lines or library and document patterns
 - Color: a swatch of the InDesign document (CMYK or RGB). Spot colors are converted to their CMYK or RGB values. The light squares of the gingham are 50% of this color. Grouped swatches are listed under the name of their group
 - Background: sets the fill of the objects to the chosen swatch. It covers the whole object, including the margin. Leave As Is (default) keeps the current fill, and None removes it. It is not part of the .ai file
 
@@ -57,14 +57,13 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 
 - Size jitter: varies the dot size. Dots shrink from the given diameter by up to this percentage (0-90%)
 - Density: share of the randomly placed dots to keep. Used only by Dots (Random)
-- Offset: fits the dots inside the object's shape offset by this amount. Negative values shrink it; positive values allow overflow
 - Reshuffle: draws a new random arrangement and size jitter
 
 #### Options
 
 - Scale: scales only the pattern (1-1000%). Not used for the basic patterns
 - Angle: rotates only the pattern. For a rotated object, the angle is relative to the object. For diagonal lines it is added to their 45 degrees. Not used by Dots (Random)
-- Margin: space between the object's edge and the pattern. The pattern fills the shape moved inward by this width, following ellipses and rounded corners too. For dots, it is combined with Offset
+- Margin: space between the object's edge and the pattern. The pattern fills the shape moved inward by this width, following ellipses and rounded corners too. With a negative value, shapes up to that far outside the edge are also kept. The pattern is placed inside the object, so its edge cuts off what extends beyond it
 
 #### Finishing
 
@@ -75,7 +74,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
   - Available for dots (except random, and with no size jitter), lines, the checkerboard and the gingham
   - Not available while Expand Pattern is on
   - Fit to edges, Angle and Margin work the same as with separate shapes
-  - Shapes crossing the edge are cut there. Remove Shapes Cut by the Edge, Offset for dots and Expand Pattern are not used
+  - Shapes crossing the edge are cut there. Remove Shapes Cut by the Edge and Expand Pattern are not used
   - The swatch is named after the pattern, size and gap, for example "Dots (Grid) 3mm-3mm" (the adjusted values when fitted to the edges)
 - Replace Existing Content: when on (default), images and other content in the objects are removed and replaced with the pattern. When off, objects that already have content are skipped
 - Reset (button at the lower left): returns every setting to its default, except the source and the selected pattern
@@ -84,7 +83,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 
 - The .ai files are saved in a "Links" folder next to the InDesign document (created if missing). Existing files are never overwritten.
 - File names use only letters, digits and hyphens: "document-pattern-01.ai". Other characters in the document name, such as Japanese, are dropped; if nothing is left, the name is "pattern-01.ai".
-- A sample shows an area of about 42 mm square at 100%. It does not reflect the scale and angle. Samples of lines, triangles, hexagons and octagons (size-to-gap ratio and color) and the checkerboard and gingham (color only) are schematic. Samples of dots reflect every setting except the offset and overflow.
+- A sample shows an area of about 42 mm square at 100%. It does not reflect the scale and angle. Samples of lines, triangles, hexagons and octagons (size-to-gap ratio and color) and the checkerboard and gingham (color only) are schematic. Samples of dots reflect every setting except the margin and overflow.
 - Library samples are made in Illustrator the first time you choose the library and kept in `~/Library/Application Support/IdPatternFill/samples`, so they appear at once from then on.
 - With several objects selected, the preview shows the first one, before rotation and flipping.
 - When the pattern is too fine to see as a whole, the preview enlarges the center. Exact dot positions (or the arrangement, for random) may then differ from the result.
@@ -98,7 +97,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 - With Expand Pattern, the gradient areas of patterns with gradients become 300 ppi images. Images cannot be cropped, so a clipping mask is used in that case.
 - Expand Pattern crops the art exactly to the object's shape, so if you enlarge the object later, the added area stays empty. Run the script again.
 - Samples are made for up to 300 patterns. For the rest, hover over or click a cell to see the name.
-- When Margin is 0, the artwork extends 3 mm beyond the object on each side, so the pattern still covers it if you enlarge the object a little (except when shapes cut by the edge are removed).
+- When Margin is 0 or negative, the artwork extends 3 mm beyond the object on each side, so the pattern still covers it if you enlarge the object a little (except when shapes cut by the edge are removed).
 - Undo does not delete the .ai files. Delete them yourself if you do not need them.
 - Text frames, lines and locked objects are skipped.
 - When a group is selected, each object inside it is filled.
@@ -112,7 +111,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 | Item | Value |
 | --- | --- |
 | File | `jsx/frame/IdPatternFill.jsx` |
-| Version | v1.14.1 |
+| Version | v1.15.0 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-31 |
 | Last updated | 2027-01-01 |
@@ -120,6 +119,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 
 ### Update History
 
+- v1.15.0 (2027-01-01) Margin now accepts negative values and replaces Offset for dots. Fixed the preview showing shapes beyond the object's edge, which the object actually cuts off
 - v1.14.1 (2027-01-01) The status text below the preview is now blank when the whole object is shown. Make a Pattern Swatch is now dimmed while Expand Pattern is on. Moved Remove Shapes Cut by the Edge below Fit to edges in the basic pattern settings
 - v1.14.0 (2027-01-01) The Color and Background menus now list grouped swatches under the name of their color group
 - v1.13.1 (2027-01-01) Widened the space between the Source menu and the pattern count. Widened the Color and Background menus. Moved the options from Remove Shapes Cut by the Edge down into a new Finishing panel

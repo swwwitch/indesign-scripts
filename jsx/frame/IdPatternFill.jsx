@@ -15,7 +15,7 @@ Name=選択したオブジェクトに Illustrator のパターンを貼り込�
 Name[en]=Fill the selected objects with an Illustrator pattern
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.14.1
+Version=1.15.0
 Release-Date=2026-12-31
 Tags=frame,フレーム
 X-com.swwwitch-Script-Name=IdPatternFill
@@ -77,7 +77,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.14.1",
+    "Version": "1.15.0",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-12-31",
     "Name": "選択したオブジェクトに Illustrator のパターンを貼り込む",
@@ -130,7 +130,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     var DEFAULT_LINKS_PITCH = true;       /* 横と縦の間隔の［連動］の初期値 / horizontal and vertical pitch are linked by default */
     var DEFAULT_SIZE_JITTER = 0;          /* ドットの大きさのゆらぎの初期値（％）/ default size jitter of the dots (%) */
     var DEFAULT_DENSITY = 100;            /* ランダムのドットの密度の初期値（％）/ default density of random dots (%) */
-    var DEFAULT_OFFSET_MM = 0;            /* ドットを収める形のオフセットの初期値（mm）/ default offset of the shape that holds the dots (mm) */
     var DEFAULT_KEEPS_OVERFLOW = false;   /* 縁で欠ける図形も残すか（［縁で欠ける図形を除く］の逆）の初期値 / opposite of Remove Shapes Cut by the Edge, which is on by default */
     var DEFAULT_EXPANDS_PATTERN = false;  /* ［パターンを拡張］の初期値 / Expand Pattern is off by default */
     var DEFAULT_MAKES_SWATCH = false;     /* ［パターンスウォッチにする］の初期値 / Make a Pattern Swatch is off by default */
@@ -1151,7 +1150,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             basicGapY: { ja: "間隔（縦）", en: "Vertical gap" },
             sizeJitter: { ja: "大きさのゆらぎ", en: "Size jitter" },
             density: { ja: "密度", en: "Density" },
-            offset: { ja: "オフセット", en: "Offset" },
             basicColor: { ja: "カラー", en: "Color" },
             background: { ja: "背景色", en: "Background" },
             edgeFit: { ja: "両端のフィット", en: "Fit to edges" },
@@ -1198,10 +1196,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 en: "Varies the dot size. Dots shrink from the given diameter by up to this percentage"
             },
             density: { ja: "ランダムに並べたドットのうち、残す割合", en: "Share of the randomly placed dots to keep" },
-            offset: {
-                ja: "オブジェクトの形をこの量だけオフセットした内側に、ドットを収めます。負の値で内側に縮め、正の値でははみ出しを許します",
-                en: "Fits the dots inside the object's shape offset by this amount. Negative values shrink it; positive values allow overflow"
-            },
             removesCutShapes: {
                 ja: "ドット、市松模様・ギンガムチェックのマス、三角形、六角形、八角形のうち、オブジェクトの形（［マージン］があるときは、その内側）に丸ごと収まるものだけを並べます。オフのときは、縁にかかるものも残し、形で切り抜きます",
                 en: "Places only the dots, squares, triangles, hexagons or octagons that fit completely inside the object's shape (inside the margin, if any). When off, those crossing the edge are kept and cropped"
@@ -1222,8 +1216,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 en: "Sets the fill of the objects. It covers the whole object, including the margin. Leave As Is keeps the current fill"
             },
             margin: {
-                ja: "オブジェクトの縁から内側に空けるアキ。パターンは、縁に沿ってこの幅だけ縮めた形の中に入ります",
-                en: "Space between the object's edge and the pattern. The pattern fills the shape moved inward by this width"
+                ja: "オブジェクトの縁から内側に空けるアキ。パターンは、縁に沿ってこの幅だけ縮めた形の中に入ります。負の値にすると、縁からこの幅だけ外側までの図形も残します。はみ出した分は、オブジェクトの縁で切れます",
+                en: "Space between the object's edge and the pattern. The pattern fills the shape moved inward by this width. With a negative value, shapes up to this far outside the edge are also kept, and the object's edge cuts off what extends beyond it"
             },
             expandsPattern: {
                 ja: "パターンを、通常のパスに変換して保存します。オブジェクトの形からはみ出した分は［パスファインダー］の［切り抜き］で切り取るので、クリッピングマスクは付かず、パスも重なりません。Illustrator で図形を1つずつ編集できますが、パターンの塗りや線の設定には戻せません。あとでオブジェクトを広げると、広げた分にはパターンが付きません",
@@ -2169,7 +2163,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      * @property {string} patternName - パターン名（基本パターンのときは BASIC_PATTERNS の key）
      * @property {number} scale - 拡大・縮小率（％）
      * @property {number} angle - 角度（°）
-     * @property {number} marginMm - マージン（オブジェクトの縁から内側に空けるアキ、mm）
+     * @property {number} marginMm - マージン（オブジェクトの縁から内側に空けるアキ、mm。負の値なら、縁からその幅だけ外側までの図形も残し、フレームで切る）
      * @property {number} basicSizeMm - 基本パターンの直径・太さ（mm）
      * @property {number} basicGapMm - 基本パターンの間隔（図形どうしの余白、mm）。ドットでは横の間隔
      * @property {number} basicGapYMm - ドットの縦の間隔（図形どうしの余白、mm）
@@ -2177,7 +2171,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      * @property {boolean} linksPitch - 縦の間隔を横と同じにするなら true
      * @property {number} sizeJitter - ドットの大きさのゆらぎ（％）
      * @property {number} density - ランダムのドットの密度（％）
-     * @property {number} offsetMm - ドットを収める形のオフセット（mm）
      * @property {boolean} keepsOverflow - 縁で欠ける図形も残すなら true
      * @property {boolean} replacesContent - すでに入っている画像などを置き換えるなら true。false なら、そのオブジェクトには配置しない
      * @property {number} randomSeed - 乱数の種（保存しない。実行するたびに変える）
@@ -2201,6 +2194,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         return {
             scale: numberAt(0, DEFAULT_SCALE),
             angle: numberAt(1, DEFAULT_ANGLE),
+            /* 13番目は v1.14 までの、ドットのオフセット / slot 13 held the offset of the dots up to v1.14 */
             marginMm: numberAt(16, DEFAULT_MARGIN_MM), /* 2番目は v1.5 までの、意味の異なる余白 / slot 2 held a different margin up to v1.5 */
             patternName: savedValues[3] || "",
             sourceKey: savedValues[4] || "basic",
@@ -2217,7 +2211,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             linksPitch: flagAt(10, DEFAULT_LINKS_PITCH),
             sizeJitter: numberAt(11, DEFAULT_SIZE_JITTER),
             density: numberAt(12, DEFAULT_DENSITY),
-            offsetMm: numberAt(13, DEFAULT_OFFSET_MM),
             keepsOverflow: flagAt(14, DEFAULT_KEEPS_OVERFLOW),
             replacesContent: flagAt(15, DEFAULT_REPLACES_CONTENT),
             randomSeed: createRandomSeed()
@@ -2231,6 +2224,15 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      */
     function getPitchX(settings) {
         return (settings.basicSizeMm + settings.basicGapMm) * MM_TO_PT;
+    }
+
+    /**
+     * 柄を切り抜く形の、縁からの幅を求める。はみ出した分はフレームで切れるので、マージンが負の値なら縁で切る
+     * @param {number} marginMm - マージン（mm）
+     * @returns {number} 縁から内側への幅（pt、0以上）
+     */
+    function getClipMargin(marginMm) {
+        return Math.max(0, marginMm) * MM_TO_PT;
     }
 
     /**
@@ -2250,7 +2252,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     function saveSettings(settings) {
         app.insertLabel(SCRIPT_NAME, [settings.scale, settings.angle, "", settings.patternName, settings.sourceKey,
             settings.basicSizeMm, "", settings.colorName, settings.expandsPattern,
-            "", settings.linksPitch, settings.sizeJitter, settings.density, settings.offsetMm, settings.keepsOverflow,
+            "", settings.linksPitch, settings.sizeJitter, settings.density, "", settings.keepsOverflow,
             settings.replacesContent, settings.marginMm, settings.backgroundName, "",
             settings.basicGapMm, settings.basicGapYMm, settings.matchesGap, settings.edgeFit, settings.makesSwatch].join("\t"));
     }
@@ -2884,7 +2886,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     // =========================================
 
     /**
-     * ドットの見本を描く。実際と同じ計算で、間隔 DOT_SAMPLE_PITCH_COUNT 個分の正方形に並べる（オフセットは反映しない）
+     * ドットの見本を描く。実際と同じ計算で、間隔 DOT_SAMPLE_PITCH_COUNT 個分の正方形に並べる（マージンは反映しない）
      * @param {ScriptUIGraphics} canvasGraphics - 描画先
      * @param {number} offset - 見本の左上の位置（px）
      * @param {number} side - 見本の一辺（px）
@@ -2932,9 +2934,12 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         var fitScale = Math.min((canvasSize[0] - PREVIEW_INSET * 2) / frameShape.width, (canvasSize[1] - PREVIEW_INSET * 2) / frameShape.height);
         var scale = Math.max(fitScale, PREVIEW_MIN_PITCH / minPitch);
         var preview = {
-            scale: scale, isCropped: scale > fitScale, dots: [], bands: [], needsMask: basicPattern.shape === "line" || keepsCutShapes(basicPattern, settings), margin: settings.marginMm * MM_TO_PT,
+            scale: scale, isCropped: scale > fitScale, dots: [], bands: [], needsMask: basicPattern.shape === "line" || keepsCutShapes(basicPattern, settings), margin: getClipMargin(settings.marginMm),
             statusKey: scale > fitScale ? "previewCenter" : "", canRender: false
         };
+        var fitsInside = !preview.needsMask;
+        /* 負のマージンで残した図形は、フレームの縁で切れる / shapes kept by a negative margin are cut by the frame */
+        if (settings.marginMm < 0) preview.needsMask = true;
         var viewWidth = Math.min(frameShape.width, canvasSize[0] / scale);
         var viewHeight = Math.min(frameShape.height, canvasSize[1] / scale);
         if (!isDot) {
@@ -2943,11 +2948,11 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 return preview;
             }
             var polygonFit = computePolygonFit(basicPattern, settings, frameShape);
-            if (!preview.needsMask && !preview.isCropped) {
+            if (fitsInside && !preview.isCropped) {
                 preview.bands = computeFittingPolygons(basicPattern, settings, frameShape, polygonFit);
             } else {
                 preview.bands = coverAreaWithPolygons(basicPattern, settings, { width: viewWidth, height: viewHeight }, polygonFit);
-                if (!preview.needsMask) preview.bands = keepFittingPolygons(preview.bands, frameShape, preview.margin, 0, 0, {});
+                if (fitsInside) preview.bands = keepFittingPolygons(preview.bands, frameShape, settings.marginMm * MM_TO_PT, 0, 0, {});
             }
             preview.bands = connectGinghamSquares(preview.bands);
             return preview;
@@ -2957,7 +2962,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             preview.dots = computeDots(dotLayout.keepsOverflow ? createOverflowArea(frameShape, settings) : frameShape, dotLayout);
             return preview;
         }
-        var fitsInside = !dotLayout.keepsOverflow;
         dotLayout.keepsOverflow = true; /* 見える範囲の端にかかるドットも描く / also draw dots on the edge of the view */
         var viewDots = computeDots(createRectangleShape(viewWidth, viewHeight), dotLayout);
         dotLayout.keepsOverflow = !fitsInside;
@@ -3552,7 +3556,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         /* 形を粗いマスに分け、マスごとに近くの辺を控える。輪郭から遠い多角形は、辺を調べずに決まる
            The shape is split into coarse cells that remember their nearby edges, so polygons far from the outline need no edge tests */
         var cellSide = Math.max(shape.width, shape.height) / FIT_CELL_COUNT;
-        var cellReach = cellSide * Math.SQRT1_2 + outerRadius + margin;
+        var cellReach = cellSide * Math.SQRT1_2 + outerRadius + Math.abs(margin);
 
         /**
          * 点のあるマスを返す（初めてのマスなら作る）
@@ -3585,6 +3589,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         function isPolygonFitting(centerX, centerY) {
             var cell = findCell(centerX, centerY);
             if (cell.edges.length === 0) return cell.isInside;
+            if (margin < 0) return isPolygonNearShape(cell.edges, centerX, centerY);
             var closeEdges = [];
             var clearSquare = (outerRadius + margin) * (outerRadius + margin);
             var blockedSquare = Math.pow(innerRadius + margin - EDGE_TOLERANCE, 2);
@@ -3597,6 +3602,27 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             if (!isPointInside(shape, centerX, centerY)) return false;
             for (var j = 0; j < closeEdges.length; j++) {
                 if (isTouchingEdge(closeEdges[j], centerX, centerY)) return false;
+            }
+            return true;
+        }
+
+        /**
+         * 多角形の頂点がすべて、形の内側か、縁から負のマージンの幅までの外側にあるか判定する
+         * @param {Array<Object>} nearEdges - 近くの辺
+         * @param {number} centerX - 多角形の中心の X 座標
+         * @param {number} centerY - 多角形の中心の Y 座標
+         * @returns {boolean} あれば true
+         */
+        function isPolygonNearShape(nearEdges, centerX, centerY) {
+            var reachSquare = (EDGE_TOLERANCE - margin) * (EDGE_TOLERANCE - margin);
+            for (var i = 0; i < pointCount; i++) {
+                var x = centerX + localPoints[i][0];
+                var y = centerY + localPoints[i][1];
+                var isNear = false;
+                for (var j = 0; j < nearEdges.length && !isNear; j++) {
+                    isNear = measureSquaredDistance(x, y, nearEdges[j].x1, nearEdges[j].y1, nearEdges[j].x2, nearEdges[j].y2) < reachSquare;
+                }
+                if (!isNear && !isPointInside(shape, x, y)) return false;
             }
             return true;
         }
@@ -4488,12 +4514,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             onStep: refreshDots
         });
         densityInput.helpTip = getLabel("tooltip.density");
-        var offsetInput = addSteppedField(dotPanel, {
-            label: labelText("fieldLabel.offset"), labelWidth: FIELD_LABEL_WIDTH,
-            text: settings.offsetMm + " mm", characters: FIELD_CHARACTERS, step: 0.5, min: -100, max: 100, unit: " mm",
-            onStep: function () { samplePicker.redraw(); }
-        });
-        offsetInput.helpTip = getLabel("tooltip.offset");
 
         var optionsPanel = settingsColumn.add("panel", undefined, getLabel("panel.options"));
         setupPanel(optionsPanel, SETTINGS_SPACING);
@@ -4509,7 +4529,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         });
         var marginInput = addSteppedField(optionsPanel, {
             label: labelText("fieldLabel.margin"), labelWidth: FIELD_LABEL_WIDTH,
-            text: settings.marginMm + " mm", characters: FIELD_CHARACTERS, step: 1, min: 0, max: 100, unit: " mm",
+            text: settings.marginMm + " mm", characters: FIELD_CHARACTERS, step: 1, min: -100, max: 100, unit: " mm",
             onStep: function () { samplePicker.redraw(); }
         });
         marginInput.helpTip = getLabel("tooltip.margin");
@@ -4601,7 +4621,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             settings.basicGapYMm = settings.linksPitch && !settings.matchesGap ? settings.basicGapMm : readNumber(gapYInput.text, DEFAULT_BASIC_GAP_MM);
             settings.sizeJitter = readNumber(jitterInput.text, DEFAULT_SIZE_JITTER);
             settings.density = readNumber(densityInput.text, DEFAULT_DENSITY);
-            settings.offsetMm = readNumber(offsetInput.text, DEFAULT_OFFSET_MM);
             settings.keepsOverflow = !fitCheckbox.value;
             settings.edgeFit = getEdgeFit();
             if (backgroundDropdown.selection) settings.backgroundName = backgroundDropdown.selection.backgroundName;
@@ -4625,7 +4644,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             var scale = readNumber(scaleInput.text, DEFAULT_SCALE);
             var angle = readNumber(angleInput.text, DEFAULT_ANGLE);
             var marginMm = readNumber(marginInput.text, DEFAULT_MARGIN_MM);
-            var margin = marginMm * MM_TO_PT;
+            var margin = getClipMargin(marginMm);
             var preview;
             var rendered = currentSource.rendered;
             if (rendered && rendered.key === getRenderKey(patternName, scale, angle, marginMm > 0)) {
@@ -4674,7 +4693,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 sizeJitter: readNumber(jitterInput.text, DEFAULT_SIZE_JITTER),
                 density: readNumber(densityInput.text, DEFAULT_DENSITY),
                 angle: readNumber(angleInput.text, DEFAULT_ANGLE),
-                offsetMm: readNumber(offsetInput.text, DEFAULT_OFFSET_MM),
                 marginMm: readNumber(marginInput.text, DEFAULT_MARGIN_MM),
                 matchesGap: matchCheckbox.value, edgeFit: getEdgeFit(), keepsOverflow: !fitCheckbox.value, makesSwatch: swatchCheckbox.value,
                 randomSeed: settings.randomSeed
@@ -4735,7 +4753,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             selectBackground(DEFAULT_BACKGROUND_NAME);
             writeSteppedValue(jitterInput, DEFAULT_SIZE_JITTER, { unit: "%" });
             writeSteppedValue(densityInput, DEFAULT_DENSITY, { unit: "%" });
-            writeSteppedValue(offsetInput, DEFAULT_OFFSET_MM, { unit: " mm" });
             writeSteppedValue(scaleInput, DEFAULT_SCALE, { unit: "%" });
             writeSteppedValue(angleInput, DEFAULT_ANGLE, { unit: "°" });
             writeSteppedValue(marginInput, DEFAULT_MARGIN_MM, { unit: " mm" });
@@ -4783,7 +4800,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             var isRandom = isDot && basicPattern.layout === "random";
             var canSwatch = isBasic && canMakeSwatch(basicPattern, readNumber(jitterInput.text, DEFAULT_SIZE_JITTER));
             var isSwatch = canSwatch && swatchCheckbox.value;
-            var fitsInside = isDot && fitCheckbox.value && !isSwatch && !cutsShapesAtEdges(basicPattern, getEdgeFit(), readNumber(angleInput.text, DEFAULT_ANGLE));
             basicPanel.enabled = isBasic;
             sizeInput.fieldLabel.text = labelText("fieldLabel." + (isBasic ? basicPattern.shape + "Size" : "basicSize"));
             var usesGap = isBasic && !isSquarePattern(basicPattern);
@@ -4794,7 +4810,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             linkCheckbox.enabled = isDot && !matchCheckbox.value;
             setSteppedFieldEnabled(gapYInput, isDot && !linkCheckbox.value && !matchCheckbox.value);
             setSteppedFieldEnabled(densityInput, isRandom);
-            setSteppedFieldEnabled(offsetInput, fitsInside);
             reshuffleButton.enabled = isRandom || (isDot && readNumber(jitterInput.text, DEFAULT_SIZE_JITTER) > 0);
             setSteppedFieldEnabled(scaleInput, !isBasic);
             setSteppedFieldEnabled(angleInput, !isRandom);
@@ -4864,7 +4879,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         fitCheckbox.onClick = refreshDots;
         swatchCheckbox.onClick = refreshDots;
         expandCheckbox.onClick = refreshDots;
-        afterCommit(offsetInput, samplePicker.redraw);
         afterCommit(marginInput, samplePicker.redraw);
         resetButton.onClick = resetInputs;
         reshuffleButton.onClick = function () {
@@ -6230,7 +6244,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      */
     function addClipping(item, frame, settings, crops) {
         if (!(settings.marginMm > 0) && !crops) return;
-        item.clipMargin = settings.marginMm * MM_TO_PT;
+        item.clipMargin = getClipMargin(settings.marginMm);
         item.clipContours = readFrameShape(frame).contours;
         item.crops = crops;
     }
@@ -6250,7 +6264,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             angle: basicPattern.baseAngle + settings.angle,
             sizeJitter: settings.sizeJitter, density: settings.density,
             seed: deriveSeed(settings.randomSeed, itemIndex * 3),
-            offset: (settings.offsetMm - settings.marginMm) * MM_TO_PT, keepsOverflow: keepsCutShapes(basicPattern, settings), phase: null
+            offset: -settings.marginMm * MM_TO_PT, keepsOverflow: keepsCutShapes(basicPattern, settings), phase: null
         };
         if (frameSize && settings.edgeFit !== "none" && canFitEdges(basicPattern, settings.angle)) fitDotLayout(dotLayout, basicPattern, settings, frameSize);
         return dotLayout;
