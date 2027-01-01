@@ -15,7 +15,7 @@ Name=選択したオブジェクトに Illustrator のパターンを貼り込�
 Name[en]=Fill the selected objects with an Illustrator pattern
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.18.0
+Version=1.18.1
 Release-Date=2026-12-31
 Tags=frame,フレーム
 X-com.swwwitch-Script-Name=IdPatternFill
@@ -77,7 +77,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.18.0",
+    "Version": "1.18.1",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-12-31",
     "Name": "選択したオブジェクトに Illustrator のパターンを貼り込む",
@@ -191,6 +191,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     var CONFETTI_SPREAD_RATIO = 1.25;     /* コンフェッティの散らばり方。大きいほどまばら / how sparsely the confetti is scattered */
     var DETAILED_CONFETTI_LENGTH_RATIO = 2.5; /* コンフェッティ（詳細）の長さ（太さに対する比率）/ length of the detailed confetti relative to its width */
     var DETAILED_CONFETTI_SPREAD_RATIO = 1.05; /* コンフェッティ（詳細）の散らばり方 / how sparsely the detailed confetti is scattered */
+    var CONFETTI_SAMPLE_RATIO = 1 / 3;    /* 見本のコンフェッティの、太さと間隔の合計に対する太さの割合 / share of the width in the width plus gap, for the confetti sample */
+    var sampleShapeCache = {};          /* 計算済みの見本の図形とドット。色や選択が変わっただけのときに、計算し直さない / shapes of the drawn samples, kept so that a change of color or selection does not compute them again */
     var CONFETTI_MAX_TRIES = 8;           /* コンフェッティ1つの位置と角度を試す回数。だめなら置かない / tries per piece before it is left out */
     var CONFETTI_EVEN_PASSES = 3;         /* コンフェッティのアキをならす回数 / passes that even out the space between the confetti */
     var CONFETTI_PUSH_RATIO = 0.12;       /* ならすときに離す強さ / how strongly they are pushed apart */
@@ -3098,7 +3100,13 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         if (estimateDotCount(sampleShape, dotLayout) > 1000) return;
         dotLayout.offset = 0;
         dotLayout.keepsOverflow = false; /* マスの外に描かない / never draw outside the cell */
-        var dots = applySizeGradient(computeDots(sampleShape, dotLayout), basicPattern, { sizeGradient: sizeGradient, marginMm: 0 }, sampleShape);
+        var cacheKey = [dotLayout.size, dotLayout.pitchX, dotLayout.pitchY, dotLayout.angle, dotLayout.sizeJitter, dotLayout.density, dotLayout.seed, String(dotLayout.phase), sizeGradient].join(",");
+        var cached = sampleShapeCache[basicPattern.key];
+        if (!cached || cached.key !== cacheKey) {
+            cached = { key: cacheKey, dots: applySizeGradient(computeDots(sampleShape, dotLayout), basicPattern, { sizeGradient: sizeGradient, marginMm: 0 }, sampleShape) };
+            sampleShapeCache[basicPattern.key] = cached;
+        }
+        var dots = cached.dots;
         var scale = side / sampleSide;
         for (var i = 0; i < dots.length; i++) {
             var radius = dots[i].radius * scale;
@@ -4148,9 +4156,14 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      * @returns {number} 距離の2乗。交わっていれば 0
      */
     function measureSegmentGap(first, second) {
-        function getSide(line, x, y) { return (line.x2 - line.x1) * (y - line.y1) - (line.y2 - line.y1) * (x - line.x1); }
-        if (getSide(first, second.x1, second.y1) * getSide(first, second.x2, second.y2) < 0 &&
-            getSide(second, first.x1, first.y1) * getSide(second, first.x2, first.y2) < 0) return 0;
+        /* 何度も呼ぶので、関数に分けずに計算する / kept inline, because this runs many times */
+        var firstX = first.x2 - first.x1;
+        var firstY = first.y2 - first.y1;
+        if ((firstX * (second.y1 - first.y1) - firstY * (second.x1 - first.x1)) * (firstX * (second.y2 - first.y1) - firstY * (second.x2 - first.x1)) < 0) {
+            var secondX = second.x2 - second.x1;
+            var secondY = second.y2 - second.y1;
+            if ((secondX * (first.y1 - second.y1) - secondY * (first.x1 - second.x1)) * (secondX * (first.y2 - second.y1) - secondY * (first.x2 - second.x1)) < 0) return 0;
+        }
         /* 交わらない2つの線分は、どちらかの端で最も近づく / two segments that do not cross are closest at one of their ends */
         return Math.min(
             measureSquaredDistance(first.x1, first.y1, second.x1, second.y1, second.x2, second.y2),
@@ -4246,6 +4259,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                     }
                     var neighbors = findNeighbors(row, column);
                     var push = measurePush(strip, neighbors);
+                    if (Math.abs(push.x) + Math.abs(push.y) < cellSide * 0.04) continue; /* ほぼつり合っている / already balanced */
                     var movedStrip = createStrip(strip.x + push.x, strip.y + push.y, strip.radians);
                     if (isClear(movedStrip, neighbors) && (!fittingShape || isStripFitting(movedStrip))) stripRow[column + columnCount] = movedStrip;
                 }
@@ -4301,11 +4315,13 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         }
 
         function isClear(strip, neighbors) {
+            var farSquare = (length + clearance) * (length + clearance);
+            var clearSquare = clearance * clearance;
             for (var i = 0; i < neighbors.length; i++) {
-                var limit = length + clearance;
                 var dx = strip.x - neighbors[i].x;
                 var dy = strip.y - neighbors[i].y;
-                if (dx * dx + dy * dy < limit * limit && measureSegmentGap(strip, neighbors[i]) < clearance * clearance) return false;
+                var centerSquare = dx * dx + dy * dy;
+                if (centerSquare < farSquare && (centerSquare < clearSquare || measureSegmentGap(strip, neighbors[i]) < clearSquare)) return false;
             }
             return true;
         }
@@ -4830,28 +4846,39 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             var lightBrush = canvasGraphics.newBrush(canvasGraphics.BrushType.SOLID_COLOR, lightenColor(basicStyle.color));
             /* ジグザグも、隣の線までの縦の距離を見本の4分の1にそろえる / keeps the vertical pitch of the zigzag at a quarter of the sample, too */
             var waveScale = basicPattern.shape === "zigzag" ? Math.SQRT1_2 : 1;
-            var tiles;
-            if (basicPattern.shape === "confetti") {
-                tiles = computeConfettiSample();
-            } else if (sampleSlope) {
-                tiles = computeGradientLineBands(side, side, {
-                    angle: basicPattern.baseAngle, size: shapeSize, pitch: pitch, phase: basicPattern.baseAngle % 90 === 0 ? 0.5 : 0, slope: sampleSlope
-                });
-            } else if (basicPattern.shape === "honeycomb") {
-                tiles = computeHoneycombSample();
-            } else if (isWavePattern(basicPattern)) {
-                tiles = computeWaveBands(side, side, createWaveLayout(basicPattern, shapeSize * waveScale, pitch * waveScale, 0));
-            } else {
-                tiles = varyPolygons(connectGinghamSquares(computePolygons(basicPattern, side, side, 0, isGingham ? side / 7 : shapeSize, pitch, pitch * getRowRatio(basicPattern))), basicPattern, basicStyle.settings, 0);
+            var sampleSettings = basicStyle.settings;
+            /* コンフェッティの見本は、太さと間隔の比率を反映しない（スライダーを動かす間、計算し続けないように）/ the confetti sample ignores the size-to-gap ratio, so that dragging the slider does not compute it over and over */
+            var cacheKey = [side, basicPattern.shape === "confetti" ? "" : shapeSize, sampleSettings.sizeJitter, sampleSettings.density, sampleSettings.randomSeed, sampleSettings.sizeGradient].join(",");
+            var cached = sampleShapeCache[basicPattern.key];
+            if (!cached || cached.key !== cacheKey) {
+                cached = { key: cacheKey, polygons: [] };
+                var tiles;
+                if (basicPattern.shape === "confetti") {
+                    tiles = computeConfettiSample();
+                } else if (sampleSlope) {
+                    tiles = computeGradientLineBands(side, side, {
+                        angle: basicPattern.baseAngle, size: shapeSize, pitch: pitch, phase: basicPattern.baseAngle % 90 === 0 ? 0.5 : 0, slope: sampleSlope
+                    });
+                } else if (basicPattern.shape === "honeycomb") {
+                    tiles = computeHoneycombSample();
+                } else if (isWavePattern(basicPattern)) {
+                    tiles = computeWaveBands(side, side, createWaveLayout(basicPattern, shapeSize * waveScale, pitch * waveScale, 0));
+                } else {
+                    tiles = varyPolygons(connectGinghamSquares(computePolygons(basicPattern, side, side, 0, isGingham ? side / 7 : shapeSize, pitch, pitch * getRowRatio(basicPattern))), basicPattern, basicStyle.settings, 0);
+                }
+                for (i = 0; i < tiles.length; i++) {
+                    var clippedPoints = clipPolygonToSquare(tiles[i], side);
+                    if (clippedPoints.length >= 3) cached.polygons.push({ points: clippedPoints, isLight: tiles[i].isLight === true });
+                }
+                sampleShapeCache[basicPattern.key] = cached;
             }
-            for (i = 0; i < tiles.length; i++) {
-                var tilePoints = clipPolygonToSquare(tiles[i], side);
-                if (tilePoints.length < 3) continue;
+            for (i = 0; i < cached.polygons.length; i++) {
+                var tilePoints = cached.polygons[i].points;
                 canvasGraphics.newPath();
                 canvasGraphics.moveTo(offset + side / 2 + tilePoints[0][0], offset + side / 2 - tilePoints[0][1]);
                 for (j = 1; j < tilePoints.length; j++) canvasGraphics.lineTo(offset + side / 2 + tilePoints[j][0], offset + side / 2 - tilePoints[j][1]);
                 canvasGraphics.closePath();
-                canvasGraphics.fillPath(tiles[i].isLight ? lightBrush : patternBrush);
+                canvasGraphics.fillPath(cached.polygons[i].isLight ? lightBrush : patternBrush);
             }
             return;
         }
@@ -4867,8 +4894,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
 
         /* 1つずつ置くマスを、見本の4分の1にそろえる。［詳細］も同じ倍率にして、数の違いを見せる / the cell for each strip becomes a quarter of the sample; the detailed one uses the same scale, to show that it has more strips */
         function computeConfettiSample() {
-            var sampleScale = pitch / getConfettiCellSide(shapeSize, pitch - shapeSize, false);
-            var confettiSettings = { basicSizeMm: shapeSize * sampleScale / MM_TO_PT, basicGapMm: (pitch - shapeSize) * sampleScale / MM_TO_PT, marginMm: 0, sizeJitter: basicStyle.settings.sizeJitter, randomSeed: basicStyle.settings.randomSeed };
+            var sampleScale = pitch / getConfettiCellSide(CONFETTI_SAMPLE_RATIO, 1 - CONFETTI_SAMPLE_RATIO, false);
+            var confettiSettings = { basicSizeMm: CONFETTI_SAMPLE_RATIO * sampleScale / MM_TO_PT, basicGapMm: (1 - CONFETTI_SAMPLE_RATIO) * sampleScale / MM_TO_PT, marginMm: 0, sizeJitter: basicStyle.settings.sizeJitter, randomSeed: basicStyle.settings.randomSeed };
             return varyPolygons(computeConfetti({ width: side, height: side }, confettiSettings, 0, null, basicPattern.isDetailed === true), basicPattern, basicStyle.settings, 0);
         }
         if (basicPattern.baseAngle % 90 === 0) {

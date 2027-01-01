@@ -122,7 +122,7 @@ Shown in the same place as Dot Settings.
 
 - The .ai files are saved in a "Links" folder next to the InDesign document (created if missing). Existing files are never overwritten.
 - File names use only letters, digits and hyphens: "document-pattern-01.ai". Other characters in the document name, such as Japanese, are dropped; if nothing is left, the name is "pattern-01.ai".
-- A sample shows an area of about 42 mm square at 100%. It does not reflect the scale and angle. Samples of lines, triangles, hexagons and diamonds (size-to-gap ratio and color) and the checkerboard and gingham (color only) are schematic. Samples of dots reflect every setting except the margin and overflow.
+- A sample shows an area of about 42 mm square at 100%. It does not reflect the scale and angle. Samples of lines, triangles, hexagons and diamonds (size-to-gap ratio and color) and the checkerboard and gingham (color only) are schematic. The confetti sample reflects only size jitter, density and color. Samples of dots reflect every setting except the margin and overflow.
 - Library samples are made in Illustrator the first time you choose the library and kept in `~/Library/Application Support/IdPatternFill/samples`, so they appear at once from then on.
 - With several objects selected, the preview shows the first one, before rotation and flipping.
 - When the pattern is too fine to see as a whole, the preview enlarges the center. Exact dot positions (or the arrangement, for random) may then differ from the result.
@@ -151,7 +151,7 @@ Shown in the same place as Dot Settings.
 | Item | Value |
 | --- | --- |
 | File | `jsx/frame/IdPatternFill.jsx` |
-| Version | v1.18.0 |
+| Version | v1.18.1 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-31 |
 | Last updated | 2027-01-02 |
@@ -159,6 +159,7 @@ Shown in the same place as Dot Settings.
 
 ### Update History
 
+- v1.18.1 (2027-01-02) Made the dialog faster: samples are computed again only when a related value changes, and confetti is computed faster. The confetti sample no longer reflects the width-to-gap ratio
 - v1.18.0 (2027-01-02) Confetti is now scattered more evenly. Added Confetti (Detailed), which uses shorter strips and more of them with the same width and gap; choose it in Shape or by Option-clicking the sample. The Dots (Hexagon) sample is replaced by Honeycomb, formerly Hexagons (Honeycomb) in the polygon Shape menu; choose Dots (Hexagon) in Layout
 - v1.17.0 (2027-01-02) Added Wavy Lines, Zigzag, Grid Lines, Grid Lines (Open Corners), Hexagons (Honeycomb), Diamonds and Confetti to the basic patterns. Added Gradient for dots and for horizontal, vertical and diagonal lines, which changes the dot size or the line width from 0% to 100% across the object in one of four directions. Added a slider below Diameter (Width, Side). Added Layout to the dot settings, linked with the selected sample, and removed the staggered and brick samples. Rising and falling diagonal lines, wavy lines and zigzag, the two kinds of grid lines, and the polygons now each share one sample; switch them in Direction or Shape, or by Option-clicking the sample. Size jitter, Density and Reshuffle now also work for polygons. Samples are now grouped by kind, one kind per row, and larger (3 rows of 4). Added a menu with 45°, 90° and 180° beside Angle. Replaced the Expand Pattern and Make a Pattern Swatch checkboxes with the Pattern radio buttons (None, Expand, Swatch), set to Expand by default. Merged the Finishing panel into Options. Preview backdrop is now called Backdrop and sits beside Update. Removed Octagons from the polygons. Pattern fills now get a Transform effect (100%, patterns only), so they can be adjusted later
 - v1.16.1 (2027-01-01) Preview backdrop now also applies to the pattern samples
