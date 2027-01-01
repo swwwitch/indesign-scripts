@@ -13,7 +13,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 ### Features
 
 - Three kinds of sources
-  - Basic patterns: dots (grid, staggered, brick by row, brick by column, hexagon, random), diagonal lines (rising or falling), horizontal lines, vertical lines, wavy lines, zigzag, checkerboard, grid lines, grid lines with open corners, gingham, triangles, hexagons, honeycomb, diamonds, confetti and detailed confetti, with size, gap, color and background
+  - Basic patterns: dots (grid, staggered, brick by row, brick by column, hexagon, random), diagonal lines (rising or falling), horizontal lines, vertical lines, wavy lines, zigzag, concentric circles, checkerboard, grid lines, grid lines with open corners, weave, gingham, triangles, hexagons, honeycomb, diamonds, confetti, detailed confetti and confetti with round caps, with size, gap, color and background
   - Libraries: the pattern libraries bundled with Illustrator, including the classic ones
   - Pattern swatches of documents open in Illustrator
 - Only dots, checkerboard and gingham squares, triangles, hexagons and diamonds that fit completely inside the object's shape are placed, so none are cut off at the edge (you can also keep those crossing the edge, cropped by the shape)
@@ -22,7 +22,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 - Patterns are previewed in the dialog, inside the selected object's shape
 - Set the scale, angle and margin
 - Optionally expand the pattern to regular paths, with nothing outside the shape and no overlaps
-- Optionally fill the .ai file with a pattern swatch, for evenly spaced dots, lines, waves, zigzags, grid lines, the honeycomb, the checkerboard and the gingham
+- Optionally fill the .ai file with a pattern swatch, for evenly spaced dots, lines, waves, zigzags, grid lines, the weave, the honeycomb, the checkerboard and the gingham
 - Fill several objects at once (one .ai file is made for each object, at its size)
 - The pattern is cropped by the object's shape: rectangles, ellipses, polygons and so on
 - The files are linked, so you can edit an .ai in Illustrator and update the link
@@ -39,8 +39,8 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 
 #### Basic Pattern Settings (when the source is Basic Patterns)
 
-- Diameter / Width / Square side / Side: dot diameter, width of a line or confetti strip, side of a checkerboard or gingham square or of a triangle, or width of a hexagon between opposite sides, or of a diamond between its left and right corners (the label follows the selected pattern). The slider below it also changes the value, up to 10 mm; type larger values in the field
-- Horizontal gap: blank space between neighboring dots, lines, triangles, hexagons or diamonds (with a diameter of 5 mm and a gap of 5 mm, the dots are 5 mm apart). They touch at 0, which gives a solid fill for lines and hexagons. Grid lines use it in both directions. Waves and zigzags also grow with the width and gap. Only dots also use the vertical gap. The checkerboard and gingham do not use it
+- Diameter / Width / Square side / Side: dot diameter, width of a line, thread or confetti strip, side of a checkerboard or gingham square or of a triangle, or width of a hexagon between opposite sides, or of a diamond between its left and right corners (the label follows the selected pattern). The slider below it also changes the value, up to 10 mm; type larger values in the field
+- Horizontal gap: blank space between neighboring dots, lines, triangles, hexagons or diamonds (with a diameter of 5 mm and a gap of 5 mm, the dots are 5 mm apart). They touch at 0, which gives a solid fill for lines and hexagons. Grid lines and the weave use it in both directions. Waves and zigzags also grow with the width and gap. Only dots also use the vertical gap. The checkerboard and gingham do not use it
 - The honeycomb draws a mesh of hexagons with lines: Width is the line width, and the gap is the space between facing lines. Size jitter, Density, Reshuffle and Remove Shapes Cut by the Edge do not apply to it
 - Same as width (diameter / side): keeps both gaps equal to the size of the shapes. The gap fields cannot be edited while it is on. Not used for the checkerboard and gingham
 - Vertical gap: blank space between dots above and below. With Link on, it equals the horizontal gap. In the hexagonal layout, equal values give the same gap in every direction
@@ -51,7 +51,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
   - The checkerboard and gingham, and triangles, hexagons and diamonds with no gap, leave no space to adjust, so their count and size change to keep their proportions as close as possible to the original
   - Half, and any fit of the gingham, ignores Remove Shapes Cut by the Edge
 - Remove Shapes Cut by the Edge: when on (default), only the dots, checkerboard and gingham squares, triangles, hexagons or diamonds that fit completely inside the object's shape (inside the margin, if any) are placed. When off, those crossing the edge are kept and cropped by the shape. Not used for lines or library and document patterns
-- Color: a swatch of the InDesign document (CMYK or RGB). Spot colors are converted to their CMYK or RGB values. The light squares of the gingham are 50% of this color. Grouped swatches are listed under the name of their group
+- Color: a swatch of the InDesign document (CMYK or RGB). Spot colors are converted to their CMYK or RGB values. The light squares of the gingham are 50% of this color. In the weave, the holes between the threads get this color and the threads lighter tones of it (the background is hidden). Grouped swatches are listed under the name of their group
 - Background: sets the fill of the objects to the chosen swatch. It covers the whole object, including the margin. Leave As Is (default) keeps the current fill, and None removes it. It is not part of the .ai file
 
 #### Dot Settings (when a dot pattern is selected)
@@ -66,7 +66,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 
 Scatters short strips of equal length (5 times the width) at random angles, kept at least the gap apart and spaced as evenly as possible. Fit to edges and Angle are not used. Shown in the same place as Dot Settings.
 
-- Shape: Confetti or Confetti (Detailed). Detailed uses shorter strips (2.5 times the width) and places about 1.6 times as many in the same area, with the same width and gap. They share one sample, which changes to the chosen shape. Option-clicking the sample also switches it
+- Shape: Confetti, Confetti (Detailed) or Confetti (Round Caps). Detailed uses shorter strips (2.5 times the width) and places about 1.6 times as many in the same area, with the same width and gap. Round Caps rounds both ends of the strips, which are as long as those of Confetti, rounded ends included. They share one sample, which changes to the chosen shape. Option-clicking the sample also switches it
 - Size jitter: varies the length of the strips. They get shorter by up to this percentage (0-90%), never shorter than their width; the width stays the same
 - Density: share of the strips to keep
 - Reshuffle: draws a new scatter
@@ -78,17 +78,23 @@ Shown in the same place as Dot Settings.
 - Gradient: changes the line width gradually from 0% to 100% across the object (100% is the given width). Across the lines, each line gets its own width; along the lines, each one becomes a wedge. The lines are made as filled paths
 - Direction (diagonal lines only): rising or falling. They share one sample, which changes to the chosen direction. Option-clicking the sample also switches it
 
-#### Wave Settings (when wavy lines or zigzag are selected)
+#### Wave Settings (when wavy lines, zigzag or concentric circles are selected)
 
 Shown in the same place as Dot Settings.
 
-- Shape: wavy lines or zigzag. They share one sample, which changes to the chosen shape. Option-clicking the sample also switches it
+- Shape: wavy lines, zigzag or concentric circles. Concentric circles spread from the center of the object. Fit to edges adjusts their gap to the shorter side (the outside of a circle meets the edge with Whole, the middle of its line with Half). Angle and pattern swatches are not available for them. They share one sample, which changes to the chosen shape. Option-clicking the sample also switches it
 
 #### Grid Settings (when the grid lines are selected)
 
 Shown in the same place as Dot Settings.
 
 - Shape: Grid Lines or Grid Lines (Open Corners). Open Corners stops the lines short of each crossing (not when the gap is 0). They share one sample, which changes to the chosen shape. Option-clicking the sample also switches it
+
+#### Gingham Settings (when the gingham or the weave is selected)
+
+Shown in the same place as Dot Settings.
+
+- Shape: gingham or weave. Weave is a plain weave whose threads alternate over and under; Width is the width of a thread, and Horizontal gap the space between threads. They share one sample, which changes to the chosen shape. Option-clicking the sample also switches it
 
 #### Polygon Settings (when a polygon is selected)
 
@@ -102,7 +108,7 @@ Shown in the same place as Dot Settings.
 #### Options
 
 - Scale: scales only the pattern (1-1000%). Not used for the basic patterns
-- Angle: rotates only the pattern. For a rotated object, the angle is relative to the object. The menu beside it offers 45°, 90° and 180°. For diagonal lines it is added to their 45 degrees. Not used by Dots (Random) or the confetti
+- Angle: rotates only the pattern. For a rotated object, the angle is relative to the object. The menu beside it offers 45°, 90° and 180°. For diagonal lines it is added to their 45 degrees. Not used by Dots (Random), the confetti or concentric circles
 - Margin: space between the object's edge and the pattern. The pattern fills the shape moved inward by this width, following ellipses and rounded corners too. With a negative value, shapes up to that far outside the edge are also kept. The pattern is placed inside the object, so its edge cuts off what extends beyond it
 
 - Pattern: how the pattern is converted
@@ -110,7 +116,7 @@ Shown in the same place as Dot Settings.
   - Expand (default): saves the pattern as regular paths. You can edit each shape in Illustrator, but it is no longer a pattern fill or strokes
     - Pathfinder Crop cuts off everything outside the object's shape, so there is no clipping mask, and the paths of the gingham do not overlap
   - Swatch: instead of placing separate shapes, makes an .ai file filled with a pattern swatch that holds one repeat. Open the file in Illustrator to edit it as a pattern
-    - Available for dots (except random, and with no size jitter or gradient), lines (with no gradient), waves, zigzags, grid lines, the honeycomb, the checkerboard and the gingham. While another pattern is selected, it switches to None
+    - Available for dots (except random, and with no size jitter or gradient), lines (with no gradient), waves, zigzags, grid lines, the weave, the honeycomb, the checkerboard and the gingham. While another pattern is selected, it switches to None
     - Fit to edges, Angle and Margin work the same as with separate shapes
     - Shapes crossing the edge are cut there. Remove Shapes Cut by the Edge is not used
     - The swatch is named after the pattern, size and gap, for example "Dots (Grid) 3mm-3mm" (the adjusted values when fitted to the edges)
@@ -122,7 +128,7 @@ Shown in the same place as Dot Settings.
 
 - The .ai files are saved in a "Links" folder next to the InDesign document (created if missing). Existing files are never overwritten.
 - File names use only letters, digits and hyphens: "document-pattern-01.ai". Other characters in the document name, such as Japanese, are dropped; if nothing is left, the name is "pattern-01.ai".
-- A sample shows an area of about 42 mm square at 100%. It does not reflect the scale and angle. Samples of lines, triangles, hexagons and diamonds (size-to-gap ratio and color) and the checkerboard and gingham (color only) are schematic. The confetti sample reflects only size jitter, density and color. Samples of dots reflect every setting except the margin and overflow.
+- A sample shows an area of about 42 mm square at 100%. It does not reflect the scale and angle. Samples of lines, the weave, triangles, hexagons and diamonds (size-to-gap ratio and color) and the checkerboard and gingham (color only) are schematic. The confetti sample reflects only size jitter, density and color. Samples of dots reflect every setting except the margin and overflow.
 - Library samples are made in Illustrator the first time you choose the library and kept in `~/Library/Application Support/IdPatternFill/samples`, so they appear at once from then on.
 - With several objects selected, the preview shows the first one, before rotation and flipping.
 - When the pattern is too fine to see as a whole, the preview enlarges the center. Exact dot positions (or the arrangement, for random) may then differ from the result.
@@ -151,7 +157,7 @@ Shown in the same place as Dot Settings.
 | Item | Value |
 | --- | --- |
 | File | `jsx/frame/IdPatternFill.jsx` |
-| Version | v1.18.2 |
+| Version | v1.19.0 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-31 |
 | Last updated | 2027-01-02 |
@@ -159,6 +165,7 @@ Shown in the same place as Dot Settings.
 
 ### Update History
 
+- v1.19.0 (2027-01-02) Added Weave (a plain weave, in Shape for the gingham), Confetti (Round Caps) (in Shape for the confetti) and Concentric Circles (spreading from the center of the object, in Shape for the waves). Option-clicking the sample also switches to them
 - v1.18.2 (2027-01-02) Restored the Dots (Hexagon) sample. The polygon sample is now Honeycomb by default; choose triangles, hexagons or diamonds in Shape or by Option-clicking the sample
 - v1.18.1 (2027-01-02) Made the dialog faster: samples are computed again only when a related value changes, and confetti is computed faster. The confetti sample no longer reflects the width-to-gap ratio
 - v1.18.0 (2027-01-02) Confetti is now scattered more evenly. Added Confetti (Detailed), which uses shorter strips and more of them with the same width and gap; choose it in Shape or by Option-clicking the sample. The Dots (Hexagon) sample is replaced by Honeycomb, formerly Hexagons (Honeycomb) in the polygon Shape menu; choose Dots (Hexagon) in Layout
