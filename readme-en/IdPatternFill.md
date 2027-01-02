@@ -14,7 +14,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 
 - Four kinds of sources
   - Basic patterns: dots (grid, staggered, brick by row, brick by column, hexagon, random), diagonal lines (rising or falling), horizontal lines, vertical lines, wavy lines, zigzag, concentric circles, checkerboard, grid lines, grid lines with open corners, weave, herringbone, gingham, triangles, hexagons, honeycomb, diamonds, confetti, detailed confetti and confetti with round caps, with size, gap, color and background
-  - Japanese patterns: seigaiha, fish scales, shippo, shippo (filled), asanoha, kikko, tsumiki, bishamon kikko, kagome, sayagata, raimon, ajiro, higaki, sankuzushi, hishi, irekobishi, waribishi, matsukawabishi, nami, tatewaku, fundo, fundo (filled), juji, kanoko, houndstooth, uroko, kazaguruma, yagasuri, samekomon (shark skin), amime (fishing net), kikko (filled), komochi kikko, tsumiki (striped), kagome (lines), kagome (double lines), koji, higaki (lines), kuginuki, umebachi, sakura and kiku
+  - Japanese patterns: seigaiha, fish scales, shippo, shippo (filled), asanoha, kikko, tsumiki, bishamon kikko, kagome, sayagata, raimon, ajiro, higaki, sankuzushi, hishi, irekobishi, waribishi, matsukawabishi, nami, tatewaku, fundo, fundo (filled), juji, kanoko, houndstooth, uroko, kazaguruma, yagasuri, samekomon (shark skin), amime (fishing net), kikko (filled), komochi kikko, tsumiki (striped), kagome (lines), kagome (double lines), koji, higaki (lines), kuginuki, umebachi, sakura, kiku, kikko (with flowers), kumi kikko and tomoe
   - Libraries: the pattern libraries bundled with Illustrator, including the classic ones
   - Pattern swatches of documents open in Illustrator
 - Only dots, checkerboard and gingham squares, triangles, hexagons and diamonds that fit completely inside the object's shape are placed, so none are cut off at the edge (you can also keep those crossing the edge, cropped by the shape)
@@ -81,13 +81,13 @@ Shown in the same place as Dot Settings.
 
 #### Japanese Patterns (when the source is Japanese Patterns)
 
-- This category follows Basic Patterns in the source menu and has 41 patterns
-  - seigaiha, fish scales, shippo, shippo (filled), asanoha, kikko, tsumiki, bishamon kikko, kagome, sayagata, raimon, ajiro, higaki, sankuzushi, hishi, irekobishi, waribishi, matsukawabishi, nami, tatewaku, fundo, fundo (filled), juji, kanoko, houndstooth, uroko, kazaguruma, yagasuri, samekomon (shark skin), amime (fishing net), kikko (filled), komochi kikko, tsumiki (striped), kagome (lines), kagome (double lines), koji, higaki (lines), kuginuki, umebachi, sakura and kiku
+- This category follows Basic Patterns in the source menu and has 44 patterns
+  - seigaiha, fish scales, shippo, shippo (filled), asanoha, kikko, tsumiki, bishamon kikko, kagome, sayagata, raimon, ajiro, higaki, sankuzushi, hishi, irekobishi, waribishi, matsukawabishi, nami, tatewaku, fundo, fundo (filled), juji, kanoko, houndstooth, uroko, kazaguruma, yagasuri, samekomon (shark skin), amime (fishing net), kikko (filled), komochi kikko, tsumiki (striped), kagome (lines), kagome (double lines), koji, higaki (lines), kuginuki, umebachi, sakura, kiku, kikko (with flowers), kumi kikko and tomoe
 - Size, gap, color, background, angle, margin, Fit to edges and Convert work as they do for the basic patterns
 - Width is the width of the lines or strips, and Gap the space between them. The size of the repeat follows from both
 - Fish scales take a Width instead of a thickness; the gap is the space between the scales
 - Samekomon is set by the diameter of its dots and the gap between them
-- Shippo (filled), kikko (filled), fundo (filled), kuginuki, houndstooth, uroko, kazaguruma, yagasuri, umebachi, sakura and kiku are sized by the width of a unit and do not use the gap
+- Shippo (filled), kikko (filled), fundo (filled), kuginuki, houndstooth, uroko, kazaguruma, yagasuri, umebachi, sakura, kiku and tomoe are sized by the width of a unit and do not use the gap
 - Shippo (filled) has two tones: petals in one direction use 50% of the selected color
 
 #### Wave Settings (when wavy lines, zigzag or concentric circles are selected)
@@ -169,7 +169,7 @@ Shown in the same place as Dot Settings.
 | Item | Value |
 | --- | --- |
 | File | `jsx/frame/IdPatternFill.jsx` |
-| Version | v1.23.0 |
+| Version | v1.24.0 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-31 |
 | Last updated | 2027-01-02 |
@@ -177,6 +177,7 @@ Shown in the same place as Dot Settings.
 
 ### Update History
 
+- v1.24.0 (2027-01-02) Added three Japanese patterns, for a total of 44: kikko (with flowers), kumi kikko and tomoe
 - v1.23.0 (2027-01-02) Added 13 Japanese patterns, for a total of 41: samekomon (shark skin), amime (fishing net), kikko (filled), komochi kikko, tsumiki (striped), kagome (lines), kagome (double lines), koji, higaki (lines), kuginuki, umebachi, sakura and kiku. The Japanese dialog now shows how to read their names
 - v1.22.0 (2027-01-02) Moved Fish Scales from the basic patterns (Shape for polygons) to Japanese Patterns, where it can also be made into a pattern swatch; Jitter, Density and Remove Shapes Cut by the Edge no longer apply to it. Sped up the preview when switching patterns, above all for fish scales, waves, zigzags, concentric circles, gingham, triangles, hexagons, honeycomb, diamonds, checkerboard, weave and open grids. Changing the color or the background no longer recalculates the shapes
 - v1.21.0 (2027-01-02) Added a Japanese Patterns category to the source menu, with 27 patterns: seigaiha, shippo, shippo (filled), asanoha, kikko, tsumiki, bishamon kikko, kagome, sayagata, raimon, ajiro, higaki, sankuzushi, hishi, irekobishi, waribishi, matsukawabishi, nami, tatewaku, fundo, fundo (filled), juji, kanoko, houndstooth, uroko, kazaguruma and yagasuri. Seigaiha and Ajiro moved there from Shape in the basic patterns. Added a menu beside Scale that offers 25%, 50%, 100%, 150% and 200%
