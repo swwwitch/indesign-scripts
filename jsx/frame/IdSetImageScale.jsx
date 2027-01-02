@@ -15,11 +15,11 @@ Name=画像の縮尺率を変更してフレームを合わせる
 Name[en]=Change image scale and fit the frame
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.4.8
+Version=1.4.9
 Release-Date=2026-09-26
 Tags=frame,フレーム
 X-com.swwwitch-Script-Name=IdSetImageScale
-X-com.swwwitch-Updated=2026-12-30
+X-com.swwwitch-Updated=2027-01-02
 X-com.swwwitch-README-JA=https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdSetImageScale.md
 X-com.swwwitch-README-EN=https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdSetImageScale.md
 X-com.swwwitch-Article-URL=https://note.com/dtp_tranist/n/n91c6a628b7ed
@@ -77,12 +77,12 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.4.8",
+    "Version": "1.4.9",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-09-26",
     "Name": "画像の縮尺率を変更してフレームを合わせる",
     "X-com.swwwitch-Script-Name": "IdSetImageScale",
-    "X-com.swwwitch-Updated": "2026-12-30",
+    "X-com.swwwitch-Updated": "2027-01-02",
     "X-com.swwwitch-README-JA": "https://github.com/swwwitch/indesign-scripts/blob/main/readme-ja/IdSetImageScale.md",
     "X-com.swwwitch-README-EN": "https://github.com/swwwitch/indesign-scripts/blob/main/readme-en/IdSetImageScale.md",
     "X-com.swwwitch-Article-URL": "https://note.com/dtp_tranist/n/n91c6a628b7ed",
@@ -2776,11 +2776,12 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
 
         scalePalette.onShow = function () { scaleInput.active = true; };
 
+        /* フッターは、ウィンドウの大きさを決めるレイアウトより前に足す（後だと表示されない） / Add the footer before the layout that fixes the window size, or it will not show */
+        addVersionFooter(scalePalette);
         loadSelectionState();
 
         /* パレットは show() から即座に戻るので、参照を $.global に残す / Keep a reference: palettes return from show() at once */
         $.global.idSetImageScalePalette = scalePalette;
-        addVersionFooter(scalePalette);
         scalePalette.show();
     }
 
