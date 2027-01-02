@@ -15,7 +15,7 @@ Name=選択したオブジェクトに Illustrator のパターンを貼り込�
 Name[en]=Fill the selected objects with an Illustrator pattern
 Author=Masahiro Takano (@swwwitch)
 Target-App=InDesign
-Version=1.25.0
+Version=1.26.0
 Release-Date=2026-12-31
 Tags=frame,フレーム
 X-com.swwwitch-Script-Name=IdPatternFill
@@ -77,7 +77,7 @@ var SCRIPT_META = readScriptMeta();
 /* SCRIPTMETA の写し。helpers/sync-scriptmeta.py が SCRIPTMETA から書く（手で直さない）
    A copy of SCRIPTMETA written by helpers/sync-scriptmeta.py; do not edit by hand */
 var SCRIPT_META_COPY = {
-    "Version": "1.25.0",
+    "Version": "1.26.0",
     "Author": "Masahiro Takano (@swwwitch)",
     "Release-Date": "2026-12-31",
     "Name": "選択したオブジェクトに Illustrator のパターンを貼り込む",
@@ -150,6 +150,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     var DEFAULT_EDGE_FIT = "full";        /* 両端の扱いの初期値 / default fit to the edges */
     var EDGE_FITS = ["none", "half", "full"]; /* 両端の扱い：なし、半分、ぴったり / no fit, half a shape at each edge, a whole shape at each edge */
     var DEFAULT_BACKGROUND_NAME = "";     /* 背景色の初期値（空なら変更しない）/ default background; empty leaves the fill alone */
+    var DEFAULT_FILLS_CLEAR_PARTS = false; /* 透過部分を図形にするかの初期値 / whether the transparent parts become shapes, by default */
     var NO_BACKGROUND = "<none>";         /* 背景色の［なし］を表す値 / stands for a background of None */
     var DEFAULT_PREVIEW_BACKDROP = "white"; /* プレビューの背景の初期値（PREVIEW_BACKDROPS の key）/ default backdrop of the preview */
     var DEFAULT_MARGIN_MM = 0;            /* マージン（縁から内側に空けるアキ）の初期値（mm）/ default margin inside the object's edge (mm) */
@@ -176,8 +177,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     var BUSY_ERROR_PATTERN = /TNAC|MRAP|Target layer cannot be modified/; /* 正しい操作でもときどき出るエラー / errors that valid operations raise now and then */
     var MAX_DOT_COUNT = 50000;            /* ドットの数の上限（オブジェクト1つあたり）/ upper limit of dots per object */
     var MAX_RANDOM_DOT_COUNT = 10000;     /* ランダムのドットの数の上限。1つにつき何度も位置を試すので少なめ / lower for random, which tries many positions */
+    var CLEAR_PART_TONE = 0.2;            /* 透過部分の図形の濃さ（背景色でカラーを選んでいないとき）/ tone of the shapes in the transparent parts when Background has no color */
     var LIGHT_TONE_RATIO = 0.5;           /* ギンガムチェックの薄いマスの濃さ / tone of the light squares of the gingham */
-    var GRID_FACE_TONE = 0.2;             /* 方眼（2）の、面の濃さ / tone of the cells in Grid Lines (2) */
     var WEAVE_THREAD_TONE = 0.12;         /* 織り目の、上に出る糸の濃さ / tone of the threads on top in the weave */
     var WEAVE_SHADE_TONE = 0.4;           /* 織り目の、下にもぐる糸の濃さ / tone of the threads going under */
     var WEAVE_MIN_SHADE_RATIO = 0.15;     /* 下にもぐる部分の長さの下限（太さに対する割合）/ shortest length of the part going under, relative to the width */
@@ -228,9 +229,9 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     var RELOAD_RESULT = 12;               /* ダイアログの戻り値：参照元を読み込んでから開き直す / dialog result: load the source, then reopen */
     /* 付属のパターンライブラリの場所（Illustrator のプリセットの言語フォルダーからの相対パス）/ bundled pattern libraries, relative to the presets' language folder */
     var LIBRARY_SUBPATHS = ["スウォッチ/パターン", "Swatches/Patterns"];
-    /* 基本パターン。isOpen は、方眼の線を交点の手前で切るもの。hasFaces は、方眼の線の下に、マスごとの面も作るもの。baseAngle は並べる向き（°）で、［角度］はこれに足す。layout はドットの並べ方。hidesSample のものは見本に出さず、［並べ方］［向き］［形］で選ぶ。group が同じものは、メニューで選んだ1つだけを見本に出す。
+    /* 基本パターン。isOpen は、方眼の線を交点の手前で切るもの。baseAngle は並べる向き（°）で、［角度］はこれに足す。layout はドットの並べ方。hidesSample のものは見本に出さず、［並べ方］［向き］［形］で選ぶ。group が同じものは、メニューで選んだ1つだけを見本に出す。
        見本は種類ごとに行を分け、startsRow のものから次の行にする
-       Basic patterns; isOpen grids stop their lines short of the crossings; hasFaces grids also get a filled face for each cell, under the lines; the Angle option is added to baseAngle. layout is how the dots are arranged; hidesSample ones have no sample and are chosen from the Layout, Direction or Shape menu; those of the same group share a single sample. Samples are grouped by row; startsRow begins a new one */
+       Basic patterns; isOpen grids stop their lines short of the crossings; the Angle option is added to baseAngle. layout is how the dots are arranged; hidesSample ones have no sample and are chosen from the Layout, Direction or Shape menu; those of the same group share a single sample. Samples are grouped by row; startsRow begins a new one */
     var BASIC_PATTERNS = [
         { key: "dotGrid", shape: "dot", layout: "grid", baseAngle: 0 },
         { key: "dotStaggered", shape: "dot", layout: "grid", baseAngle: 45, hidesSample: true },
@@ -249,7 +250,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         { key: "zigzag", shape: "zigzag", baseAngle: 0, group: "wave", hidesSample: true },
         { key: "concentric", shape: "concentric", baseAngle: 0, group: "wave", hidesSample: true },
         { key: "gridLines", shape: "gridLines", baseAngle: 0, group: "grid", startsRow: true },
-        { key: "gridLinesFilled", shape: "gridLines", hasFaces: true, baseAngle: 0, group: "grid", hidesSample: true },
         { key: "gridLinesOpen", shape: "gridLines", isOpen: true, baseAngle: 0, group: "grid", hidesSample: true },
         { key: "checker", shape: "checker", baseAngle: 0 },
         { key: "gingham", shape: "gingham", baseAngle: 0, group: "gingham" },
@@ -341,7 +341,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
     var COLOR_LIST_WIDTH = 160;
     var PRESET_LIST_WIDTH = 24;            /* ［拡大・縮小率］［角度］の右のメニューの幅。閉じているときは∨だけを見せる / width of the menu beside the Scale and Angle fields; only the arrow shows while it is closed */
     var SOURCE_LIST_WIDTH = 188;
-    var SETTINGS_SPACING = 9;             /* 右の列のパネル内の行の間隔 / row spacing inside the panels of the right column */
+    var SETTINGS_SPACING = 7;             /* 右の列のパネル内の行の間隔 / row spacing inside the panels of the right column */
     var FIELD_CHARACTERS = 7;             /* 右の列の入力欄の文字数 / width of the fields in the right column, in characters */
     var PATTERN_COUNT_INDENT = 12;        /* パターンの数の左に足すアキ（約1文字分）/ extra space before the pattern count, about one character */
     var PATTERN_COUNT_WIDTH = 74;         /* ［参照元］の右に出すパターンの数の幅 / width of the pattern count beside the source list */
@@ -1412,7 +1412,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             polygon: { ja: "並べる図形。見本のハニカム・三角形・六角形・ダイヤを切り替えます。［ハニカム］は、線で六角形の網目を作ります", en: "The shape to place. Switches the sample between the honeycomb, triangles, hexagons and diamonds. Honeycomb draws a mesh of hexagons with lines" },
             lineDirection: { ja: "斜線の向き。見本の線も切り替わります", en: "The direction of the diagonal lines. The sample changes, too" },
             wave: { ja: "線の形。見本の波線・ジグザグ・同心円を切り替えます。［同心円］は、オブジェクトの中心から広がる円です", en: "The shape of the lines. Switches the sample between wavy lines, zigzag and concentric circles, which spread from the center of the object" },
-            grid: { ja: "方眼の形。［方眼（2）］は、罫線に加えて、マスの面も薄い色で作ります。［交点なし］は、線を交わる手前で切ります（間隔が 0 のときは切りません）", en: "The shape of the grid. Grid Lines (2) also fills the cells with a light tone. Open Corners stops the lines short of each crossing (not when the gap is 0)" },
+            grid: { ja: "方眼の形。［交点なし］は、線を交わる手前で切ります（間隔が 0 のときは切りません）", en: "The shape of the grid. Open Corners stops the lines short of each crossing (not when the gap is 0)" },
             gingham: { ja: "見本のギンガムチェック・織り目・ヘリンボーンを切り替えます。［織り目］は、縦糸と横糸が交互に上になる平織りです。［ヘリンボーン］は斜線の向きを列ごとに変えます", en: "Switches the sample between the gingham, the weave (a plain weave whose threads alternate over and under) and herringbone (diagonal lines that change direction in every column)" },
             confetti: { ja: "コンフェッティの種類。［詳細］は、同じ太さ・間隔のまま、帯を短くして数を増やします。［丸型線端］は、帯の両端を丸くします（長さは同じ）", en: "The kind of confetti. Detailed uses shorter strips and more of them, with the same width and gap. Round Caps rounds both ends of the strips, which keep their length" },
             switchVariant: { ja: "{name}\noption＋クリックで切り替え", en: "{name}\nOption-click to switch" },
@@ -1427,9 +1427,13 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 ja: "オブジェクトの両端がそろうように、パターンを少し調整します。［半分］は縁で図形や線、方眼のマスが半分になり、［ぴったり］は欠けずに縁に接します（ギンガムチェックでは縁が余白のマスの中央に、波線・ジグザグでは上下の縁が線と線の中央になります）。線・ドット・三角形・六角形・ダイヤは、図形の形と大きさを変えずに間隔を調整します（方眼は、マスがなるべく正方形になるようにします）。市松模様・ギンガムチェックと、間隔が 0 の三角形・六角形・ダイヤは、縦横の比率がなるべく変わらないように、数と大きさを調整します。斜めのパターンと［ドット（ランダム）］では使えません",
                 en: "Adjusts the pattern slightly so that both ends match. Half cuts shapes, lines or the cells of the grid lines in half at the edges; Whole puts complete ones against the edges (for the gingham, the edges fall in the middle of the blank squares; for waves and zigzags, midway between two lines). Lines, dots, triangles, hexagons and diamonds keep their shape and size, and only the gap changes (grid lines keep their cells as square as possible). The checkerboard and gingham, and triangles, hexagons and diamonds with no gap, change in count and size so that their proportions stay as close as possible to the original. Not available for slanted patterns or random dots"
             },
+            fillsClearParts: {
+                ja: "図形や線のない部分を、つながりごとに1つずつ、塗りのある図形にします（方眼ではマス、線では線と線の間）。カラーは［背景色］で選んだもの、選んでいなければパターンのカラーの20%です。［スウォッチ］でも、この部分はスウォッチに含めず、図形にします",
+                en: "Makes a filled shape of each separate area the pattern leaves empty (the cells of a grid, the space between lines). They take the Background color, or 20% of the pattern color if none is chosen. With Swatch, they stay out of the swatch and are still made as shapes"
+            },
             background: {
-                ja: "オブジェクトの塗りをこのカラーにします。［マージン］の部分も含めて、オブジェクト全体に付きます。［変更しない］では、今の塗りを残します",
-                en: "Sets the fill of the objects. It covers the whole object, including the margin. Leave As Is keeps the current fill"
+                ja: "オブジェクトの塗りをこのカラーにします。［マージン］の部分も含めて、オブジェクト全体に付きます。［変更しない］では、今の塗りを残します。［透過部分を図形にする］がオンのときは、オブジェクトの塗りは変えず、その図形のカラーになります",
+                en: "Sets the fill of the objects. It covers the whole object, including the margin. Leave As Is keeps the current fill. With Make Shapes of Transparent Parts on, it colors those shapes and leaves the object's fill alone"
             },
             margin: {
                 ja: "オブジェクトの縁から内側に空けるアキ。パターンは、縁に沿ってこの幅だけ縮めた形の中に入ります。負の値にすると、縁からこの幅だけ外側までの図形も残します。はみ出した分は、オブジェクトの縁で切れます",
@@ -1506,7 +1510,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             scaleMatchesGap: { ja: "幅と同じ", en: "Same as width" },
             confettiMatchesGap: { ja: "太さと同じ", en: "Same as width" },
             linksPitch: { ja: "連動", en: "Link" },
-            removesCutShapes: { ja: "縁で欠ける図形を除く", en: "Remove Shapes Cut by the Edge" }
+            removesCutShapes: { ja: "縁で欠ける図形を除く", en: "Remove Shapes Cut by the Edge" },
+            fillsClearParts: { ja: "透過部分を図形にする", en: "Make Shapes of Transparent Parts" }
         },
         conversion: {
             none: { ja: "なし", en: "None" },
@@ -1522,6 +1527,9 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             white: { ja: "白", en: "White" },
             gray: { ja: "グレー", en: "Gray" },
             black: { ja: "黒", en: "Black" }
+        },
+        artName: {
+            clearParts: { ja: "透過部分", en: "Transparent Parts" }
         },
         background: {
             unchanged: { ja: "変更しない", en: "Leave As Is" },
@@ -1568,7 +1576,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             concentric: { ja: "同心円", en: "Concentric Circles" },
             checker: { ja: "市松模様", en: "Checkerboard" },
             gridLines: { ja: "方眼", en: "Grid Lines" },
-            gridLinesFilled: { ja: "方眼（2）", en: "Grid Lines (2)" },
             gridLinesOpen: { ja: "方眼（交点なし）", en: "Grid Lines (Open Corners)" },
             gingham: { ja: "ギンガムチェック", en: "Gingham" },
             weave: { ja: "織り目", en: "Weave" },
@@ -2527,6 +2534,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      * @property {number} randomSeed - 乱数の種（保存しない。実行するたびに変える）
      * @property {string} colorName - 基本パターンのカラー（スウォッチ名）
      * @property {string} edgeFit - 両端の扱い（EDGE_FITS の1つ）
+     * @property {boolean} fillsClearParts - 図形や線のない部分（透過部分）も図形にするなら true
      * @property {string} backgroundName - 基本パターンの背景色（スウォッチ名）。空なら変更しない、NO_BACKGROUND なら塗りなし
      * @property {string} previewBackdrop - プレビューの背景（PREVIEW_BACKDROPS の key）
      * @property {boolean} expandsPattern - 通常のパスに変換するなら true
@@ -2558,6 +2566,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             backgroundName: savedValues[17] || DEFAULT_BACKGROUND_NAME,
             expandsPattern: flagAt(8, DEFAULT_EXPANDS_PATTERN),
             makesSwatch: flagAt(23, DEFAULT_MAKES_SWATCH),
+            fillsClearParts: flagAt(33, DEFAULT_FILLS_CLEAR_PARTS),
             previewBackdrop: savedValues[24] || DEFAULT_PREVIEW_BACKDROP,
             lineKey: savedValues[25] || DEFAULT_LINE,
             waveKey: savedValues[26] || DEFAULT_WAVE,
@@ -2616,7 +2625,8 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             "", settings.linksPitch, settings.sizeJitter, settings.density, "", settings.keepsOverflow,
             settings.replacesContent, settings.marginMm, settings.backgroundName, "",
             settings.basicGapMm, settings.basicGapYMm, settings.matchesGap, settings.edgeFit, settings.makesSwatch, settings.previewBackdrop,
-            settings.lineKey, settings.waveKey, settings.gridKey, "", settings.sizeGradient, settings.confettiKey, settings.polygonKey, settings.ginghamKey].join("\t"));
+            settings.lineKey, settings.waveKey, settings.gridKey, "", settings.sizeGradient, settings.confettiKey, settings.polygonKey, settings.ginghamKey,
+            settings.fillsClearParts].join("\t"));
     }
 
     // =========================================
@@ -3908,7 +3918,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             [-halfLengthX - halfSizeX, -halfLengthY - halfSizeY], [halfLengthX - halfSizeX, halfLengthY - halfSizeY],
             [halfLengthX + halfSizeX, halfLengthY + halfSizeY], [-halfLengthX + halfSizeX, -halfLengthY + halfSizeY]
         ];
-        if (layout.tone) corners.tone = layout.tone;
         var bands = [];
         for (var i = -acrossCount; i <= acrossCount; i++) {
             var across = (i + layout.phase) * layout.pitch;
@@ -5449,10 +5458,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      * @returns {Array<{angle: number, size: number, pitch: number, phase: number}>} 線の向き（°）と、computeLineLayout() と同じ項目。波線・ジグザグでは WaveLayout。線には、太さのグラデーション slope（getGradientSlope() の結果）も付ける
      */
     function computeLineLayouts(basicPattern, settings, frameSize) {
-        if (basicPattern.shape === "gridLines" || basicPattern.shape === "weave") {
-            var gridLayouts = computeGridLineLayouts(basicPattern, settings, frameSize);
-            return basicPattern.hasFaces ? [createFaceLayout(gridLayouts)].concat(gridLayouts) : gridLayouts;
-        }
+        if (basicPattern.shape === "gridLines" || basicPattern.shape === "weave") return computeGridLineLayouts(basicPattern, settings, frameSize);
         if (basicPattern.shape === "honeycomb") return computeHoneycombLayouts(basicPattern, settings, frameSize);
         if (isWavePattern(basicPattern)) return [computeWaveLayout(basicPattern, settings, frameSize)];
         if (basicPattern.shape === "concentric") return [computeRingLayout(settings, frameSize)];
@@ -5461,18 +5467,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         lineLayout.angle = basicPattern.baseAngle + settings.angle;
         lineLayout.slope = getGradientSlope(settings, frameSize);
         return [lineLayout];
-    }
-
-    /**
-     * 方眼の面の並べ方を決める。面は、線の中心から中心までの長方形で、線の下に敷く（線とのあいだにすき間が見えないように）
-     * @param {Array<Object>} gridLayouts - computeGridLineLayouts() の結果（横線・縦線）
-     * @returns {Object} 並べ方。太さが縦の間隔、長さが横の間隔の線分として扱う。tone は濃さ
-     */
-    function createFaceLayout(gridLayouts) {
-        return {
-            angle: gridLayouts[0].angle, size: gridLayouts[0].pitch, pitch: gridLayouts[0].pitch, phase: gridLayouts[0].phase + 0.5, tone: GRID_FACE_TONE,
-            segment: { length: gridLayouts[1].pitch, pitch: gridLayouts[1].pitch, phase: gridLayouts[1].phase + 0.5 }
-        };
     }
 
     /**
@@ -6381,14 +6375,15 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      * @param {Array<number>} color - 色
      * @param {Array<number>|null} chosenBackground - 背景色。なければ null
      * @param {{color: Array<number>, outline: Array<number>}} backdrop - プレビューの背景（PREVIEW_BACKDROPS の1つ）
+     * @param {boolean} stopsAtMargin - 背景色を、オブジェクト全体ではなくマージンの内側だけに付けるなら true（透過部分を図形にするとき）
      * @returns {void}
      */
-    function drawPreview(canvasGraphics, canvasWidth, canvasHeight, frameShape, preview, color, chosenBackground, backdrop) {
+    function drawPreview(canvasGraphics, canvasWidth, canvasHeight, frameShape, preview, color, chosenBackground, backdrop, stopsAtMargin) {
         var scale = preview.scale;
         function toCanvasX(x) { return canvasWidth / 2 + x * scale; }
         function toCanvasY(y) { return canvasHeight / 2 - y * scale; }
         var paperColor = backdrop.color;
-        var hasBackground = !!chosenBackground;
+        var hasBackground = !!chosenBackground && !stopsAtMargin;
         var backgroundColor = chosenBackground || paperColor;
         var patternBrush = canvasGraphics.newBrush(canvasGraphics.BrushType.SOLID_COLOR, color);
         var getToneBrush = createToneBrushes(canvasGraphics, color);
@@ -6431,10 +6426,10 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             canvasGraphics.fillPath(patternBrush);
         }
 
-        if (preview.needsMask) {
+        if (preview.needsMask || stopsAtMargin) {
             /* 再描画のたびに計算しないよう控える / kept so that repainting does not recompute it */
             if (!preview.maskRows) preview.maskRows = findRows(preview.margin);
-            paintOutside(preview.maskRows, backgroundColor);
+            paintOutside(preview.maskRows, stopsAtMargin ? paperColor : backgroundColor);
         }
         if (hasBackground) {
             if (!preview.shapeRows) preview.shapeRows = findRows(0);
@@ -6660,11 +6655,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             return roundStripEnds(varyPolygons(computeConfetti({ width: side, height: side }, confettiSettings, 0, null, basicPattern.isDetailed === true), basicPattern, basicStyle.settings, 0), basicPattern, false);
         }
         if (basicPattern.baseAngle % 90 === 0) {
-            if (basicPattern.hasFaces) {
-                canvasGraphics.newPath();
-                canvasGraphics.rectPath(offset, offset, side, side);
-                canvasGraphics.fillPath(getToneBrush(GRID_FACE_TONE));
-            }
             var segmentLength = getOpenSegmentLength(shapeSize, pitch);
             for (i = 0; i < 4; i++) {
                 var lineStart = offset + (i + 0.5) * pitch - shapeSize / 2;
@@ -7166,7 +7156,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             },
             draw: function (canvasGraphics, canvasWidth, canvasHeight, preview) {
                 drawPreview(canvasGraphics, canvasWidth, canvasHeight, frameShape, preview, toPreviewColor(getSelectedColor()),
-                    currentSource.kind === "basic" ? getBackgroundColor() : null, samplePicker.getBackdrop());
+                    currentSource.kind === "basic" ? getBackgroundColor() : null, samplePicker.getBackdrop(), makesClearParts());
             }
         });
 
@@ -7268,6 +7258,13 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         if (colorChoices.length > 0) addMenuRule(backgroundDropdown, COLOR_LIST_WIDTH);
         addColorItems(backgroundDropdown, colorChoices, COLOR_LIST_WIDTH);
         selectBackground(settings.backgroundName);
+        /* ［背景色］のメニューと左をそろえる / line up with the Background menu above */
+        var clearPartsRowGroup = basicPanel.add("group");
+        setupRow(clearPartsRowGroup, "left", 6);
+        clearPartsRowGroup.margins = [FIELD_LABEL_WIDTH + 6, 0, 0, 0];
+        var clearPartsCheckbox = clearPartsRowGroup.add("checkbox", undefined, getLabel("checkbox.fillsClearParts"));
+        clearPartsCheckbox.value = settings.fillsClearParts;
+        clearPartsCheckbox.helpTip = getLabel("tooltip.fillsClearParts");
 
         var dotPanel = settingsColumn.add("panel", undefined, getLabel("panel.dots"));
         setupPanel(dotPanel, SETTINGS_SPACING);
@@ -7576,12 +7573,21 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         }
 
         /**
+         * 透過部分を図形にするか（基本パターンと和柄だけ。シンボルでは使わない）
+         * @returns {boolean} 図形にするなら true
+         */
+        function makesClearParts() {
+            return currentSource.kind === "basic" && clearPartsCheckbox.value;
+        }
+
+        /**
          * 選んでいる背景色を、見本とプレビュー用の色で返す
-         * @returns {Array<number>|null} 色。［変更しない］［なし］では null
+         * @returns {Array<number>|null} 色。［変更しない］［なし］では null。透過部分を図形にするときは、その図形の色
          */
         function getBackgroundColor() {
             var backgroundItem = backgroundDropdown.selection;
-            return backgroundItem && backgroundItem.colorChoice ? toPreviewColor(backgroundItem.colorChoice) : null;
+            if (backgroundItem && backgroundItem.colorChoice) return toPreviewColor(backgroundItem.colorChoice);
+            return makesClearParts() ? lightenColor(toPreviewColor(getSelectedColor()), CLEAR_PART_TONE).slice(0, 3) : null;
         }
 
         /**
@@ -7608,6 +7614,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             settings.keepsOverflow = !fitCheckbox.value;
             settings.edgeFit = getEdgeFit();
             if (backgroundDropdown.selection) settings.backgroundName = backgroundDropdown.selection.backgroundName;
+            settings.fillsClearParts = clearPartsCheckbox.value;
             if (colorDropdown.selection) settings.colorName = colorDropdown.selection.colorChoice.name;
             settings.scale = readNumber(scaleInput.text, DEFAULT_SCALE);
             settings.angle = readNumber(angleInput.text, DEFAULT_ANGLE);
@@ -7762,6 +7769,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             }
             selectEdgeFit(DEFAULT_EDGE_FIT);
             selectBackground(DEFAULT_BACKGROUND_NAME);
+            clearPartsCheckbox.value = DEFAULT_FILLS_CLEAR_PARTS;
             /* ドットの並べ方は、選んでいるパターンそのものなので変えない / for dots, the layout is the selected pattern itself */
             if (!isBasicDotSelected()) selectDotArrangement(DEFAULT_DOT_ARRANGEMENT);
             gradientDropdown.selection = findGradientIndex(DEFAULT_SIZE_GRADIENT);
@@ -7903,6 +7911,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             var angle = readNumber(angleInput.text, DEFAULT_ANGLE);
             var cutsShapes = isBasic && cutsShapesAtEdges(basicPattern, getEdgeFit(), angle);
             fitRowGroup.enabled = isBasic && canFitEdges(basicPattern, angle);
+            clearPartsRowGroup.enabled = (currentSource.kind === "basic");
             fitCheckbox.enabled = isBasic && !isLine && !cutsShapes && !isSwatch;
             var isExpanded = (chosenConversion === "expand");
             noConversionRadio.value = !isExpanded && !isSwatch;
@@ -7986,6 +7995,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             syncGap();
         };
         fitCheckbox.onClick = refreshDots;
+        clearPartsCheckbox.onClick = refreshDots;
         noConversionRadio.onClick = createConversionHandler("none");
         expandRadio.onClick = createConversionHandler("expand");
         swatchRadio.onClick = createConversionHandler("swatch");
@@ -8365,6 +8375,9 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
            Arguments and results are wrapped in encodeURIComponent so backslashes and Japanese survive the transfer */
         message.body = getBundledFunctionSource(serializeToSource, "serializeToSource") +
             getBundledFunctionSource(expandArtInIllustrator, "expandArtInIllustrator") +
+            getBundledFunctionSource(removeUnpaintedPathsInIllustrator, "removeUnpaintedPathsInIllustrator") +
+            getBundledFunctionSource(drawContoursInIllustrator, "drawContoursInIllustrator") +
+            getBundledFunctionSource(addClearPartsInIllustrator, "addClearPartsInIllustrator") +
             getBundledFunctionSource(clipArtInIllustrator, "clipArtInIllustrator") +
             getBundledFunctionSource(addPatternTransformInIllustrator, "addPatternTransformInIllustrator") +
             getBundledFunctionSource(workerFunction, workerName) +
@@ -8704,39 +8717,29 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         /* @@bundle-end@@ */
     }
 
-    /* 作業中の新規ドキュメントの中身を、オブジェクトの形で切り抜く。margin があれば［パスのオフセット］の効果（角は丸め）で内側に縮め、分割する。
-       crops なら、形のパスを最前面に置いたグループに［パスファインダー］の［切り抜き］の効果を掛けてアピアランスを分割し、はみ出しも重なりもない
-       通常のパスにする（isPre がないと、効果がグループの「内容」より下に入り、切り抜かれない。残った塗りも線もないパスと、縁に残った幅 0.01pt 以下のパスは消す）。
-       画像は切り抜けないので、含むときと、crops でないときは、クリッピングマスクにする。輪郭はアートボードの中心が原点、Y は上が正
-       Crops the art of the throwaway document with the object's outline, moved inward by an expanded Offset Path effect if there is a margin.
-       With crops, a Pathfinder Crop effect on a group with the outline on top is expanded into regular paths that neither overflow nor overlap
-       (it needs isPre to work on the contents; unpainted leftovers and slivers up to 0.01 pt wide are removed). Images cannot be cropped that way, so art with images,
-       and any art without crops, gets a clipping mask. The contours are centered on the artboard, with Y pointing up */
-    function clipArtInIllustrator(targetDocument, contours, margin, crops) {
+    /* ［切り抜き］などで残った、塗りも線もないパスと、幅のないパスを消す / removes the unpainted paths and the slivers left by the Pathfinder */
+    function removeUnpaintedPathsInIllustrator(group) {
+        for (var i = group.pageItems.length - 1; i >= 0; i--) {
+            var item = group.pageItems[i];
+            if (item.typename === "GroupItem") {
+                removeUnpaintedPathsInIllustrator(item);
+                if (item.pageItems.length === 0) item.remove();
+            } else if (item.typename === "PathItem" || item.typename === "CompoundPathItem") {
+                var stylePath = item.typename === "PathItem" ? item : item.pathItems[0];
+                var isSliver = item.typename === "PathItem" && !item.stroked && Math.abs(item.area) * 2 <= item.length * 0.01;
+                if (!stylePath || (!stylePath.filled && !stylePath.stroked) || isSliver) item.remove();
+            }
+        }
+        /* @@bundle-end@@ */
+    }
+
+    /* オブジェクトの輪郭を、アートボードの中央に描く。margin があれば、その幅だけ内側に縮める
+       Draws the object's outline around the center of the artboard, moved inward by the margin */
+    function drawContoursInIllustrator(targetDocument, contours, margin) {
         var artboardRect = targetDocument.artboards[0].artboardRect;
         var centerX = (artboardRect[0] + artboardRect[2]) / 2;
         var centerY = (artboardRect[1] + artboardRect[3]) / 2;
         function toArtboard(point) { return [centerX + point[0], centerY + point[1]]; }
-        function removeUnpaintedPaths(group) {
-            for (var i = group.pageItems.length - 1; i >= 0; i--) {
-                var item = group.pageItems[i];
-                if (item.typename === "GroupItem") {
-                    removeUnpaintedPaths(item);
-                    if (item.pageItems.length === 0) item.remove();
-                } else if (item.typename === "PathItem" || item.typename === "CompoundPathItem") {
-                    var stylePath = item.typename === "PathItem" ? item : item.pathItems[0];
-                    var isSliver = item.typename === "PathItem" && !item.stroked && Math.abs(item.area) * 2 <= item.length * 0.01;
-                    if (!stylePath || (!stylePath.filled && !stylePath.stroked) || isSliver) item.remove();
-                }
-            }
-        }
-        app.activeDocument = targetDocument;
-        targetDocument.selection = null;
-        targetDocument.layers[0].hasSelectedArtwork = true;
-        app.executeMenuCommand("group");
-        var artGroup = targetDocument.selection[0];
-        targetDocument.selection = null;
-
         var outline = targetDocument.compoundPathItems.add();
         for (var i = 0; i < contours.length; i++) {
             var contourPath = outline.pathItems.add();
@@ -8761,6 +8764,91 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             clipPath = targetDocument.selection[0];
             while (clipPath.typename === "GroupItem") clipPath = clipPath.pageItems[0];
         }
+        return clipPath;
+        /* @@bundle-end@@ */
+    }
+
+    /* 図形や線のない部分を、つながりごとの図形にして、パターンの後ろに置く。clearParts.pdfPath は、塗りのパスにしたパターン。輪郭の形からそれを引いて作る
+       Makes shapes of the parts the pattern leaves empty and puts them behind it: the pattern as filled paths (clearParts.pdfPath) is subtracted from the outline */
+    function addClearPartsInIllustrator(targetDocument, clearParts) {
+        var partDocument = app.open(new File(clearParts.pdfPath));
+        try {
+            partDocument.selection = null;
+            partDocument.layers[0].hasSelectedArtwork = true;
+            app.executeMenuCommand("group");
+            var patternGroup = partDocument.selection[0];
+            patternGroup.name = "ClearPartsCutter";
+            partDocument.selection = null;
+            var outline = drawContoursInIllustrator(partDocument, clearParts.contours, clearParts.margin);
+            var values = clearParts.color.values;
+            var color;
+            if (clearParts.color.space === "RGB") {
+                color = new RGBColor();
+                color.red = values[0];
+                color.green = values[1];
+                color.blue = values[2];
+            } else {
+                color = new CMYKColor();
+                color.cyan = values[0];
+                color.magenta = values[1];
+                color.yellow = values[2];
+                color.black = values[3];
+            }
+            var stylePath = outline.typename === "CompoundPathItem" ? outline.pathItems[0] : outline;
+            stylePath.filled = true;
+            stylePath.stroked = false;
+            stylePath.fillColor = color;
+            var cutGroup = partDocument.layers[0].groupItems.add();
+            patternGroup.move(cutGroup, ElementPlacement.PLACEATEND);
+            outline.move(cutGroup, ElementPlacement.PLACEATEND);
+            /* パスファインダーの［前面オブジェクトで型抜き］/ Minus Front of the Pathfinder */
+            cutGroup.applyEffect("<LiveEffect name='Adobe Pathfinder' isPre='1'><Dict data='I Command 3 B ConvertCustom 1 B ExtractUnpainted 1 R Precision 10 B RemovePoints 1 '/></LiveEffect>");
+            partDocument.selection = [cutGroup];
+            app.redraw();
+            app.executeMenuCommand("expandStyle");
+            partDocument.selection = null;
+            /* すき間なく埋まっているパターンでは何も残らず、引く前の中身がそのままになる / when the pattern leaves no empty part, the contents stay as they were */
+            for (var frontItem = partDocument.layers[0].pageItems[0]; frontItem; frontItem = frontItem.typename === "GroupItem" ? frontItem.pageItems[0] : null) {
+                if (frontItem.name === "ClearPartsCutter") return;
+            }
+            removeUnpaintedPathsInIllustrator(partDocument.layers[0]);
+            if (partDocument.layers[0].pageItems.length === 0) return;
+            partDocument.layers[0].hasSelectedArtwork = true;
+            app.executeMenuCommand("group");
+            var partGroup = partDocument.selection[0];
+            partDocument.selection = null;
+            partGroup.name = clearParts.name;
+            var partRect = partDocument.artboards[0].artboardRect;
+            var partBounds = partGroup.geometricBounds;
+            var placedGroup = partGroup.duplicate(targetDocument.layers[0], ElementPlacement.PLACEATEND);
+            var targetRect = targetDocument.artboards[0].artboardRect;
+            var placedBounds = placedGroup.geometricBounds;
+            placedGroup.translate((targetRect[0] + targetRect[2] - partRect[0] - partRect[2]) / 2 + partBounds[0] - placedBounds[0],
+                (targetRect[1] + targetRect[3] - partRect[1] - partRect[3]) / 2 + partBounds[1] - placedBounds[1]);
+        } finally {
+            partDocument.close(SaveOptions.DONOTSAVECHANGES);
+            targetDocument.activate();
+        }
+        /* @@bundle-end@@ */
+    }
+
+    /* 作業中の新規ドキュメントの中身を、オブジェクトの形で切り抜く。margin があれば［パスのオフセット］の効果（角は丸め）で内側に縮め、分割する。
+       crops なら、形のパスを最前面に置いたグループに［パスファインダー］の［切り抜き］の効果を掛けてアピアランスを分割し、はみ出しも重なりもない
+       通常のパスにする（isPre がないと、効果がグループの「内容」より下に入り、切り抜かれない。残った塗りも線もないパスと、縁に残った幅 0.01pt 以下のパスは消す）。
+       画像は切り抜けないので、含むときと、crops でないときは、クリッピングマスクにする。輪郭はアートボードの中心が原点、Y は上が正
+       Crops the art of the throwaway document with the object's outline, moved inward by an expanded Offset Path effect if there is a margin.
+       With crops, a Pathfinder Crop effect on a group with the outline on top is expanded into regular paths that neither overflow nor overlap
+       (it needs isPre to work on the contents; unpainted leftovers and slivers up to 0.01 pt wide are removed). Images cannot be cropped that way, so art with images,
+       and any art without crops, gets a clipping mask. The contours are centered on the artboard, with Y pointing up */
+    function clipArtInIllustrator(targetDocument, contours, margin, crops) {
+        app.activeDocument = targetDocument;
+        targetDocument.selection = null;
+        targetDocument.layers[0].hasSelectedArtwork = true;
+        app.executeMenuCommand("group");
+        var artGroup = targetDocument.selection[0];
+        targetDocument.selection = null;
+
+        var clipPath = drawContoursInIllustrator(targetDocument, contours, margin);
         clipPath.move(targetDocument.layers[0], ElementPlacement.PLACEATBEGINNING);
         targetDocument.selection = [clipPath, artGroup];
         if (crops && targetDocument.rasterItems.length === 0) {
@@ -8771,7 +8859,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             app.redraw();
             app.executeMenuCommand("expandStyle");
             targetDocument.selection = null;
-            removeUnpaintedPaths(targetDocument.layers[0]);
+            removeUnpaintedPathsInIllustrator(targetDocument.layers[0]);
         } else {
             app.executeMenuCommand("makeMask");
         }
@@ -8790,6 +8878,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             for (var i = 0; i < job.items.length; i++) {
                 dotDocument = app.open(new File(job.items[i].pdfPath));
                 if (job.items[i].clipContours) clipArtInIllustrator(dotDocument, job.items[i].clipContours, job.items[i].clipMargin, job.items[i].crops);
+                if (job.items[i].clearParts) addClearPartsInIllustrator(dotDocument, job.items[i].clearParts);
                 var saveOptions = new IllustratorSaveOptions();
                 saveOptions.pdfCompatible = true;
                 dotDocument.saveAs(new File(job.items[i].path), saveOptions);
@@ -8820,38 +8909,33 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         var errorText = "";
         var isRgb = job.color.space === "RGB";
         var values = job.color.values;
-        function makeColor(tone) {
-            var color;
-            if (isRgb) {
-                color = new RGBColor();
-                color.red = 255 - (255 - values[0]) * tone;
-                color.green = 255 - (255 - values[1]) * tone;
-                color.blue = 255 - (255 - values[2]) * tone;
-            } else {
-                color = new CMYKColor();
-                color.cyan = values[0] * tone;
-                color.magenta = values[1] * tone;
-                color.yellow = values[2] * tone;
-                color.black = values[3] * tone;
-            }
-            return color;
-        }
         app.userInteractionLevel = UserInteractionLevel.DONTDISPLAYALERTS;
         try {
             for (var k = 0; k < job.items.length; k++) {
                 var item = job.items[k];
                 lineDocument = app.documents.add(isRgb ? DocumentColorSpace.RGB : DocumentColorSpace.CMYK, item.width, item.height);
-                var strokeColor = makeColor(1);
+                var strokeColor;
+                if (isRgb) {
+                    strokeColor = new RGBColor();
+                    strokeColor.red = values[0];
+                    strokeColor.green = values[1];
+                    strokeColor.blue = values[2];
+                } else {
+                    strokeColor = new CMYKColor();
+                    strokeColor.cyan = values[0];
+                    strokeColor.magenta = values[1];
+                    strokeColor.yellow = values[2];
+                    strokeColor.black = values[3];
+                }
                 var artboardRect = lineDocument.artboards[0].artboardRect;
                 var centerX = (artboardRect[0] + artboardRect[2]) / 2;
                 var centerY = (artboardRect[1] + artboardRect[3]) / 2;
                 var patternGroup = lineDocument.groupItems.add();
                 for (var s = 0; s < item.strokeSets.length; s++) {
                     var strokeSet = item.strokeSets[s];
-                    var setColor = strokeSet.tone ? makeColor(strokeSet.tone) : strokeColor;
                     for (var i = 0; i < strokeSet.count; i++) {
-                        var originX = centerX + (strokeSet.positions ? strokeSet.positions[i][0] : strokeSet.step[0] * i);
-                        var originY = centerY + (strokeSet.positions ? strokeSet.positions[i][1] : strokeSet.step[1] * i);
+                        var originX = centerX + strokeSet.step[0] * i;
+                        var originY = centerY + strokeSet.step[1] * i;
                         var anchors = [];
                         for (var j = 0; j < strokeSet.points.length; j++) anchors.push([originX + strokeSet.points[j][0], originY + strokeSet.points[j][1]]);
                         var rowPath = patternGroup.pathItems.add();
@@ -8864,7 +8948,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                         rowPath.filled = strokeSet.isFilled === true;
                         rowPath.stroked = !rowPath.filled;
                         if (rowPath.filled) {
-                            rowPath.fillColor = setColor;
+                            rowPath.fillColor = strokeColor;
                             continue;
                         }
                         rowPath.strokeColor = strokeColor;
@@ -8876,6 +8960,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                     }
                 }
                 if (item.clipContours) clipArtInIllustrator(lineDocument, item.clipContours, item.clipMargin, item.crops);
+                if (item.clearParts) addClearPartsInIllustrator(lineDocument, item.clearParts);
                 var saveOptions = new IllustratorSaveOptions();
                 saveOptions.pdfCompatible = true;
                 lineDocument.saveAs(new File(item.path), saveOptions);
@@ -8999,6 +9084,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 if (tile.angle !== 0) rectangle.rotate(tile.angle, false, true, false, false, Transformation.CENTER);
                 addPatternTransformInIllustrator(rectangle);
                 if (item.clipContours) clipArtInIllustrator(patternDocument, item.clipContours, item.clipMargin, item.crops);
+                if (item.clearParts) addClearPartsInIllustrator(patternDocument, item.clearParts);
                 var saveOptions = new IllustratorSaveOptions();
                 saveOptions.pdfCompatible = true;
                 patternDocument.saveAs(new File(item.path), saveOptions);
@@ -9181,6 +9267,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         var patternFiles = makePatternFiles(illustratorTarget, targetDocument, targetFrames, fillOptions, colorChoices);
         if (!patternFiles) return;
         var backgroundName = fillOptions.source.kind === "basic" ? fillOptions.settings.backgroundName : "";
+        if (fillOptions.settings.fillsClearParts && backgroundName !== NO_BACKGROUND) backgroundName = ""; /* カラーは、透過部分の図形に付けた / the color went to the shapes in the transparent parts */
         app.doScript(function () { placeAllPatterns(targetFrames, patternFiles, backgroundName); },
             ScriptLanguage.JAVASCRIPT, undefined, UndoModes.ENTIRE_SCRIPT, getLabel("undo.fill"));
     }
@@ -9303,13 +9390,18 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         var source = fillOptions.source;
         var basicPattern = source.kind === "basic" ? findBasicPattern(settings.patternName) : null;
         var makesSwatch = basicPattern !== null && usesSwatch(basicPattern, settings);
+        var clearPartColor = findClearPartColor(basicPattern, settings, colorChoices);
         if (basicPattern && !makesSwatch && !drawsStrokes(basicPattern, settings)) {
-            return makePathFiles(illustratorTarget, targetDocument, targetFrames, basicPattern, settings, findColorChoice(colorChoices, settings.colorName));
+            return makePathFiles(illustratorTarget, targetDocument, targetFrames, basicPattern, settings, findColorChoice(colorChoices, settings.colorName), clearPartColor);
         }
+        /* 線やスウォッチはそのまま描き、透過部分の図形だけ、塗りのパスにしたパターンから作る / lines and swatches are drawn as they are; only the shapes behind them come from the pattern as filled paths */
+        var computed = clearPartColor ? computePathsByFrame(targetFrames, basicPattern, settings) : null;
+        if (clearPartColor && !computed) return null;
         var patternFolder = getPatternFolder(targetDocument);
         if (!patternFolder) return null;
         var patternFiles = reservePatternFiles(patternFolder, targetDocument, targetFrames.length);
         var items = [];
+        var pdfFiles = [];
         for (var i = 0; i < targetFrames.length; i++) {
             var area = createOverflowArea(getFrameSize(targetFrames[i]), settings);
             var item = { width: area.width, height: area.height, path: patternFiles[i].fsName };
@@ -9318,6 +9410,16 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 item.tile = computeSwatchTile(basicPattern, settings, getFrameSize(targetFrames[i]));
             } else if (basicPattern) {
                 item.strokeSets = computeStrokeSets(computeLineLayouts(basicPattern, settings, getFrameSize(targetFrames[i])), area);
+            }
+            if (computed) {
+                var pdfFile = new File(Folder.temp.fsName + "/" + SCRIPT_NAME + "-parts-" + new Date().getTime() + "-" + i + ".pdf");
+                pdfFiles.push(pdfFile);
+                if (!writePathPdf(pdfFile, computed.shapes[i].width, computed.shapes[i].height, computed.pathsByFrame[i], clearPartColor)) {
+                    alert(getLabel("alert.writeFailed", { path: pdfFile.fsName }));
+                    for (var k = 0; k < pdfFiles.length; k++) pdfFiles[k].remove();
+                    return null;
+                }
+                item.clearParts = createClearParts(targetFrames[i], settings, pdfFile, clearPartColor);
             }
             items.push(item);
         }
@@ -9333,6 +9435,7 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             var job = createPatternJob(source, settings, items);
             result = launchAndRun(illustratorTarget, makePatternFilesInIllustrator, "makePatternFilesInIllustrator", job, timeoutSeconds, "progress.making");
         }
+        for (var n = 0; n < pdfFiles.length; n++) pdfFiles[n].remove();
         return result ? patternFiles : null;
     }
 
@@ -9452,25 +9555,16 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      * 範囲を覆う線を、太さの中心を通るパスで求める
      * @param {Array<Object>} lineLayouts - computeLineLayouts() の結果
      * @param {{width: number, height: number}} area - 範囲（pt）
-     * @returns {Array<Object>} 線の組。points 最初の線の頂点（中心が原点、Y は上が正）、handles そのハンドル、size 太さ、dashes 破線、isClosed 閉じた線か、isFilled 線ではなく塗りか、step 隣の線までの [x, y]、count 本数。方眼の面では、step の代わりに positions 位置の [x, y] と tone 濃さ
+     * @returns {Array<Object>} 線の組。points 最初の線の頂点（中心が原点、Y は上が正）、handles そのハンドル、size 太さ、dashes 破線、isClosed 閉じた線か、isFilled 線ではなく塗りか、step 隣の線までの [x, y]、count 本数
      */
     function computeStrokeSets(lineLayouts, area) {
         var halfDiagonal = Math.sqrt(area.width * area.width + area.height * area.height) / 2;
         var strokeSets = [];
         for (var i = 0; i < lineLayouts.length; i++) {
             if (lineLayouts[i].isConcentric) strokeSets = strokeSets.concat(createRingSets(lineLayouts[i]));
-            else if (lineLayouts[i].tone) strokeSets.push(createFaceSet(lineLayouts[i]));
             else strokeSets.push(createStrokeSet(lineLayouts[i]));
         }
         return strokeSets;
-
-        /* 方眼の面は、同じ長方形を positions の位置に置く / the faces of a grid are one rectangle placed at each of the positions */
-        function createFaceSet(layout) {
-            var faces = computeSegmentBands(area.width, area.height, layout);
-            var positions = [];
-            for (var j = 0; j < faces.length; j++) positions.push([faces[j].x, faces[j].y]);
-            return { points: faces.length > 0 ? faces[0].points.slice(0) : [], handles: [], positions: positions, count: positions.length, tone: layout.tone, isClosed: true, isFilled: true };
-        }
 
         /* 同心円は、1つずつ別の組にする。中央の円だけは塗り / each ring is a set of its own; only the middle one is filled */
         function createRingSets(layout) {
@@ -9698,20 +9792,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                 sizeText: sizeText
             };
         }
-        if (basicPattern.hasFaces) {
-            /* 面の途中に境目が来ないように、マス1つをタイルにする。四辺の線は隣のタイルの線と重なる / one cell makes the tile, so that no seam runs through a face; the lines on its sides overlap those of the neighbors */
-            var face = makeRectangle(0, 0, width / 2, height / 2);
-            face.tone = GRID_FACE_TONE;
-            return {
-                width: width, height: height, angle: layouts[0].angle, offset: [(layouts[1].phase + 0.5) * width, (layouts[0].phase + 0.5) * height],
-                shapes: [
-                    face,
-                    makeRectangle(0, -height / 2, halfWidth, halfSize), makeRectangle(0, height / 2, halfWidth, halfSize),
-                    makeRectangle(-width / 2, 0, halfSize, halfHeight), makeRectangle(width / 2, 0, halfSize, halfHeight)
-                ],
-                sizeText: sizeText
-            };
-        }
         return {
             width: width, height: height, angle: layouts[0].angle, offset: [layouts[1].phase * width, layouts[0].phase * height],
             shapes: [
@@ -9906,36 +9986,25 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
      * @returns {Object} makeSwatchFilesInIllustrator() の引数
      */
     function createSwatchJob(basicPattern, colorChoice, items) {
-        function getToneValues(tone) {
-            var toneValues = [];
-            for (var i = 0; i < colorChoice.values.length; i++) {
-                var value = colorChoice.values[i];
-                toneValues.push(colorChoice.space === "RGB" ? 255 - (255 - value) * tone : value * tone);
-            }
-            return toneValues;
-        }
         for (var j = 0; j < items.length; j++) {
             var tile = items[j].tile;
             tile.name = getLabel("basicPattern." + basicPattern.key) + " " + tile.sizeText;
             /* 配列に付けた濃さは送れないので、多角形はオブジェクトにする / a tone on an array would be lost in the transfer */
             for (var k = 0; k < tile.shapes.length; k++) {
-                if (!tile.shapes[k].radius) tile.shapes[k] = { points: tile.shapes[k], handles: collectHandles(tile.shapes[k]), colorValues: getToneValues(getShapeTone(tile.shapes[k])) };
+                if (!tile.shapes[k].radius) tile.shapes[k] = { points: tile.shapes[k], handles: collectHandles(tile.shapes[k]), colorValues: lightenValues(colorChoice, getShapeTone(tile.shapes[k])) };
             }
         }
         return { color: { space: colorChoice.space, values: colorChoice.values }, items: items };
     }
 
     /**
-     * 対象ごとにドットや多角形、塗りのパスにした線の位置を計算し、Illustrator に .ai を作らせる
-     * @param {string} illustratorTarget - 送り先
-     * @param {Document} targetDocument - 対象のドキュメント
+     * 対象ごとに、ドットや多角形、塗りのパスにした線の位置を計算する
      * @param {Array<PageItem>} targetFrames - 対象
      * @param {Object} basicPattern - BASIC_PATTERNS の1つ
      * @param {FillSettings} settings - 設定
-     * @param {Object} colorChoice - カラー
-     * @returns {Array<File|null>|null} 対象と同じ順の .ai（収まる図形がなければ null）。失敗したら知らせて null
+     * @returns {{shapes: Array<Object>, pathsByFrame: Array<Array<Object>>, keepsCut: boolean}|null} 対象と同じ順の、並べる範囲と図形、縁にかかるものを残すか。数が多すぎるときは知らせて null
      */
-    function makePathFiles(illustratorTarget, targetDocument, targetFrames, basicPattern, settings, colorChoice) {
+    function computePathsByFrame(targetFrames, basicPattern, settings) {
         var isDot = (basicPattern.shape === "dot");
         var isLine = isLinePattern(basicPattern);
         var isSquare = isSquarePattern(basicPattern);
@@ -9948,7 +10017,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         if (basicPattern.shape === "confetti") areaPerPolygon = Math.pow(getConfettiCellSide(size, settings.basicGapMm * MM_TO_PT, basicPattern.isDetailed === true), 2);
         var tooManyKey = isDot ? "alert.tooManyDots" : (isSquare ? "alert.tooManySquares" : "alert.tooManyShapes");
         var keepsCut = isLine || keepsCutShapes(basicPattern, settings);
-        var expands = expandsToPaths(basicPattern, settings);
         var shapes = [];
         var layouts = []; /* ドット・線では並べ方、多角形ではフィット / dot or line layouts, or the fits of the polygons */
         for (var i = 0; i < targetFrames.length; i++) {
@@ -9964,7 +10032,6 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         }
 
         var pathsByFrame = [];
-        var fileCount = 0;
         for (var j = 0; j < shapes.length; j++) {
             if (basicPattern.shape === "weave") pathsByFrame.push(expandPlacedShapes(computeWeaveShapes(shapes[j].width, shapes[j].height, layouts[j])));
             else if (isMotifPattern(basicPattern)) pathsByFrame.push(coverAreaWithMotif(shapes[j].width, shapes[j].height, layouts[j][0], true));
@@ -9974,8 +10041,42 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
             else if (keepsCut) pathsByFrame.push(coverAreaWithPolygons(basicPattern, settings, shapes[j], layouts[j]));
             else pathsByFrame.push(computeFittingPolygons(basicPattern, settings, shapes[j], layouts[j]));
             if (!isDot && !isLine) pathsByFrame[j] = roundStripEnds(expandPlacedShapes(varyPolygons(connectGinghamSquares(pathsByFrame[j]), basicPattern, settings, j)), basicPattern, true);
-            if (pathsByFrame[j].length > 0) fileCount++;
         }
+        return { shapes: shapes, pathsByFrame: pathsByFrame, keepsCut: keepsCut };
+
+        /* できる図形のおよその数。線は少ないので、交点で切った線分だけを数える / lines are few, so only the segments of an open grid are counted */
+        function estimateCount(shape, layout) {
+            var shapeArea = shape.width * shape.height;
+            if (isDot) return Math.ceil(estimateDotCount(shape, layout));
+            if (!isLine) return Math.ceil(shapeArea / areaPerPolygon / (layout ? layout.scaleX * layout.scaleY : 1));
+            if (basicPattern.shape === "weave") return Math.ceil(shapeArea / (layout[0].pitch * layout[1].pitch) * 2); /* 1目につき、すき間と糸が1つずつ / one hole and one thread for each crossing */
+            if (isMotifPattern(basicPattern)) return estimateMotifCount(shape, layout[0]);
+            var segmentCount = 0;
+            for (var m = 0; m < layout.length; m++) if (layout[m].segment) segmentCount += shapeArea / layout[m].pitch / layout[m].segment.pitch;
+            return Math.ceil(segmentCount);
+        }
+    }
+
+    /**
+     * 対象ごとにドットや多角形、塗りのパスにした線の位置を計算し、Illustrator に .ai を作らせる
+     * @param {string} illustratorTarget - 送り先
+     * @param {Document} targetDocument - 対象のドキュメント
+     * @param {Array<PageItem>} targetFrames - 対象
+     * @param {Object} basicPattern - BASIC_PATTERNS の1つ
+     * @param {FillSettings} settings - 設定
+     * @param {Object} colorChoice - カラー
+     * @param {Object|null} clearPartColor - 透過部分の図形のカラー。図形にしないなら null
+     * @returns {Array<File|null>|null} 対象と同じ順の .ai（収まる図形がなければ null）。失敗したら知らせて null
+     */
+    function makePathFiles(illustratorTarget, targetDocument, targetFrames, basicPattern, settings, colorChoice, clearPartColor) {
+        var computed = computePathsByFrame(targetFrames, basicPattern, settings);
+        if (!computed) return null;
+        var shapes = computed.shapes;
+        var pathsByFrame = computed.pathsByFrame;
+        var keepsCut = computed.keepsCut;
+        var expands = expandsToPaths(basicPattern, settings);
+        var fileCount = 0;
+        for (var j = 0; j < shapes.length; j++) if (pathsByFrame[j].length > 0) fileCount++;
         var patternFiles = [];
         if (fileCount > 0) {
             var patternFolder = getPatternFolder(targetDocument);
@@ -9994,6 +10095,16 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
                         return null;
                     }
                     var item = { pdfPath: pdfFile.fsName, path: patternFiles[k].fsName };
+                    if (clearPartColor) {
+                        /* 開いている PDF をもう一度開くと、同じドキュメントが返るので、別のファイルにする / opening an open PDF again returns the same document, so use another file */
+                        var partFile = new File(pdfFile.fsName.replace(/\.pdf$/, "-parts.pdf"));
+                        pdfFiles.push(partFile);
+                        if (!pdfFile.copy(partFile.fsName)) {
+                            alert(getLabel("alert.writeFailed", { path: partFile.fsName }));
+                            return null;
+                        }
+                        item.clearParts = createClearParts(targetFrames[k], settings, partFile, clearPartColor);
+                    }
                     /* 薄いマスは濃いマスの下へ伸ばしてあるので、ギンガムチェックは、はみ出しがなくても重なっている
                        light gingham squares reach under the solid ones even when nothing is cut */
                     if (keepsCut || (expands && basicPattern.shape === "gingham")) addClipping(item, targetFrames[k], settings, expands);
@@ -10007,18 +10118,44 @@ var SCRIPT_SOURCE_URL     = getScriptMetaValue("X-com.swwwitch-Source-URL");    
         }
         if (fileCount < targetFrames.length) alert(getLabel("alert.noShapeFits", { count: targetFrames.length - fileCount }));
         return fileCount > 0 ? patternFiles : null;
+    }
 
-        /* できる図形のおよその数。線は少ないので、交点で切った線分だけを数える / lines are few, so only the segments of an open grid are counted */
-        function estimateCount(shape, layout) {
-            var shapeArea = shape.width * shape.height;
-            if (isDot) return Math.ceil(estimateDotCount(shape, layout));
-            if (!isLine) return Math.ceil(shapeArea / areaPerPolygon / (layout ? layout.scaleX * layout.scaleY : 1));
-            if (basicPattern.shape === "weave") return Math.ceil(shapeArea / (layout[0].pitch * layout[1].pitch) * 2); /* 1目につき、すき間と糸が1つずつ / one hole and one thread for each crossing */
-            if (isMotifPattern(basicPattern)) return estimateMotifCount(shape, layout[0]);
-            var segmentCount = 0;
-            for (var m = 0; m < layout.length; m++) if (layout[m].segment) segmentCount += shapeArea / layout[m].pitch / layout[m].segment.pitch;
-            return Math.ceil(segmentCount);
-        }
+    /**
+     * 透過部分の図形を作る関数に渡す引数を組み立てる
+     * @param {PageItem} frame - 対象
+     * @param {FillSettings} settings - 設定
+     * @param {File} pdfFile - 塗りのパスにしたパターンの PDF
+     * @param {Object} color - 図形のカラー
+     * @returns {Object} addClearPartsInIllustrator() の引数
+     */
+    function createClearParts(frame, settings, pdfFile, color) {
+        return { pdfPath: pdfFile.fsName, contours: readFrameShape(frame).contours, margin: getClipMargin(settings.marginMm), color: { space: color.space, values: color.values }, name: getLabel("artName.clearParts") };
+    }
+
+    /**
+     * 透過部分の図形のカラーを決める。［背景色］で選んだもの、選んでいなければパターンのカラーの薄い色
+     * @param {Object|null} basicPattern - BASIC_PATTERNS の1つ。基本パターン以外では null
+     * @param {FillSettings} settings - 設定
+     * @param {Array<Object>} colorChoices - 基本パターンに使えるカラー
+     * @returns {Object|null} カラー。図形にしないなら null
+     */
+    function findClearPartColor(basicPattern, settings, colorChoices) {
+        if (!basicPattern || !settings.fillsClearParts) return null;
+        if (settings.backgroundName && settings.backgroundName !== NO_BACKGROUND) return findColorChoice(colorChoices, settings.backgroundName);
+        var patternColor = findColorChoice(colorChoices, settings.colorName);
+        return { space: patternColor.space, values: lightenValues(patternColor, CLEAR_PART_TONE) };
+    }
+
+    /**
+     * カラーを薄くしたときの値を求める
+     * @param {{space: string, values: Array<number>}} color - カラー
+     * @param {number} tone - 濃さ（0〜1）
+     * @returns {Array<number>} 値
+     */
+    function lightenValues(color, tone) {
+        var lightValues = [];
+        for (var i = 0; i < color.values.length; i++) lightValues.push(color.space === "RGB" ? 255 - (255 - color.values[i]) * tone : color.values[i] * tone);
+        return lightValues;
     }
 
     main();

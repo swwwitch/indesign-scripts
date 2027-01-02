@@ -54,6 +54,7 @@ Places a pattern inside each object selected in InDesign, as a linked .ai file. 
 - Remove Shapes Cut by the Edge: when on (default), only the dots, checkerboard and gingham squares, triangles, hexagons or diamonds that fit completely inside the object's shape (inside the margin, if any) are placed. When off, those crossing the edge are kept and cropped by the shape. Not used for lines or library and document patterns
 - Color: a swatch of the InDesign document (CMYK or RGB). Spot colors are converted to their CMYK or RGB values. The light squares of the gingham are 50% of this color. In the weave, the holes between the threads get this color and the threads lighter tones of it (the background is hidden). Grouped swatches are listed under the name of their group
 - Background: sets the fill of the objects to the chosen swatch. It covers the whole object, including the margin. Leave As Is (default) keeps the current fill, and None removes it. It is not part of the .ai file
+- Make Shapes of Transparent Parts: turns each gap or cell enclosed by lines into its own filled shape behind the pattern. The color is the one chosen in Background, or 20% of the pattern color when none is chosen. While it is on, the fill of the object is left alone (None in Background still removes it). Available for the basic and Japanese patterns. Patterns without transparent parts, such as the weave, get nothing
 
 #### Dot Settings (when a dot pattern is selected)
 
@@ -100,7 +101,7 @@ Shown in the same place as Dot Settings.
 
 Shown in the same place as Dot Settings.
 
-- Shape: Grid Lines, Grid Lines (2) or Grid Lines (Open Corners). Grid Lines (2) also fills the cells, at 20% of the color, as paths separate from the lines. Open Corners stops the lines short of each crossing (not when the gap is 0). They share one sample, which changes to the chosen shape. Option-clicking the sample also switches it
+- Shape: Grid Lines or Grid Lines (Open Corners). Open Corners stops the lines short of each crossing (not when the gap is 0). They share one sample, which changes to the chosen shape. Option-clicking the sample also switches it
 
 #### Gingham Settings (when the gingham, weave or herringbone is selected)
 
@@ -127,7 +128,7 @@ Shown in the same place as Dot Settings.
   - None: saves separate shapes and lines as they are placed, and library patterns as pattern fills
   - Expand (default): saves the pattern as regular paths. You can edit each shape in Illustrator, but it is no longer a pattern fill or strokes
     - Pathfinder Crop cuts off everything outside the object's shape, so there is no clipping mask, and the paths of the gingham do not overlap
-  - Swatch: instead of placing separate shapes, makes an .ai file filled with a pattern swatch that holds one repeat. Open the file in Illustrator to edit it as a pattern
+  - Swatch: instead of placing separate shapes, makes an .ai file filled with a pattern swatch that holds one repeat. Open the file in Illustrator to edit it as a pattern. Shapes from Make Shapes of Transparent Parts stay out of the swatch, as separate shapes behind it
     - Available for dots (except random, and with no size jitter or gradient), lines (with no gradient), waves, zigzags, grid lines, the weave, herringbone, the honeycomb, the checkerboard, the gingham and all Japanese patterns. While another pattern is selected, it switches to None
     - Fit to edges, Angle and Margin work the same as with separate shapes
     - Shapes crossing the edge are cut there. Remove Shapes Cut by the Edge is not used
@@ -169,7 +170,7 @@ Shown in the same place as Dot Settings.
 | Item | Value |
 | --- | --- |
 | File | `jsx/frame/IdPatternFill.jsx` |
-| Version | v1.24.0 |
+| Version | v1.26.0 |
 | Author | Masahiro Takano (@swwwitch) |
 | First release | 2026-12-31 |
 | Last updated | 2027-01-02 |
@@ -177,6 +178,7 @@ Shown in the same place as Dot Settings.
 
 ### Update History
 
+- v1.26.0 (2027-01-02) Added Make Shapes of Transparent Parts: in the basic and Japanese patterns, each gap or enclosed cell becomes its own filled shape, in the Background color, or in 20% of the pattern color when none is chosen. With Swatch, these shapes stay out of the pattern. Grid Lines (2) is gone, since Grid Lines with this option makes the same thing. Tightened the rows in the right column so that the dialog keeps its size
 - v1.25.0 (2027-01-02) Added Grid Lines (2) to the basic patterns: besides the lines, it fills the cells with a light tone, as paths separate from the lines. Choose it in Shape for the grid, or Option-click the sample
 - v1.24.0 (2027-01-02) Added three Japanese patterns, for a total of 44: kikko (with flowers), kumi kikko and tomoe
 - v1.23.0 (2027-01-02) Added 13 Japanese patterns, for a total of 41: samekomon (shark skin), amime (fishing net), kikko (filled), komochi kikko, tsumiki (striped), kagome (lines), kagome (double lines), koji, higaki (lines), kuginuki, umebachi, sakura and kiku. The Japanese dialog now shows how to read their names
